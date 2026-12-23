@@ -73,6 +73,11 @@
     urlPill: document.getElementById("url-pill"),
     urlInput: document.getElementById("url-input"),
     btnAddUrl: document.getElementById("btn-add-url"),
+    searchPanel: document.getElementById("search-results-panel"),
+    searchPanelTitle: document.getElementById("search-panel-title"),
+    btnSearchClose: document.getElementById("btn-search-close"),
+    searchResultsList: document.getElementById("search-results-list"),
+    searchPanelEmpty: document.getElementById("search-panel-empty"),
     btnFilterToggle: document.getElementById("btn-filter-toggle"),
     filterBar: document.getElementById("filter-bar"),
     filterInput: document.getElementById("filter-input"),
@@ -106,6 +111,7 @@
     shortcutsTagline: document.getElementById("shortcuts-tagline"),
     shortcutsClose: document.getElementById("shortcuts-close"),
     shortcutsX: document.getElementById("shortcuts-x"),
+    ctxBackdrop: document.getElementById("ctx-backdrop"),
     ctxMenu: document.getElementById("ctx-menu"),
     fxCanvas: document.getElementById("fx-canvas"),
     audio: document.getElementById("audio-el"),
@@ -145,6 +151,11 @@
     currentTrackIndex: -1,
     loadingTrackIndex: -1,
     isAddingUrl: false,
+    isSearching: false,
+    searchOpen: false,
+    searchQuery: "",
+    searchResults: [],
+    searchSeq: 0,
     isSeeking: false,
     isPinned: false,
     normalWindowSnapshot: null,
@@ -990,23 +1001,48 @@
     el.playlistTimeSummary.textContent = `${formatTime(currentSec)} / ${formatTime(total)}`;
   }
 
+  function createSearchIconSvg() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "url-search-svg");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2.1");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const circle = document.createElementNS(ns, "circle");
+    circle.setAttribute("cx", "8.5");
+    circle.setAttribute("cy", "8.5");
+    circle.setAttribute("r", "5");
+    const line = document.createElementNS(ns, "line");
+    line.setAttribute("x1", "12.4");
+    line.setAttribute("y1", "12.4");
+    line.setAttribute("x2", "16.8");
+    line.setAttribute("y2", "16.8");
+    svg.append(circle, line);
+    return svg;
+  }
+
   function syncLoadingIndicators() {
-    const busy = state.isAddingUrl || state.loadingTrackIndex !== -1;
+    const inputBusy = state.isAddingUrl || state.isSearching;
+    const busy = inputBusy || state.loadingTrackIndex !== -1;
     el.statusSpinner.classList.toggle("hidden", !busy);
 
-    el.btnAddUrl.disabled = state.isAddingUrl;
-    el.btnAddUrl.classList.toggle("is-loading", state.isAddingUrl);
+    el.btnAddUrl.disabled = inputBusy;
+    el.btnAddUrl.classList.toggle("is-loading", inputBusy);
     if (el.urlPill) {
-      el.urlPill.classList.toggle("is-loading", state.isAddingUrl);
+      el.urlPill.classList.toggle("is-loading", inputBusy);
     }
     el.btnAddUrl.textContent = "";
-    if (state.isAddingUrl) {
+    if (inputBusy) {
       const sp = document.createElement("span");
       sp.className = "spinner";
       sp.setAttribute("aria-hidden", "true");
       el.btnAddUrl.appendChild(sp);
     } else {
-      el.btnAddUrl.textContent = "+";
+      el.btnAddUrl.appendChild(createSearchIconSvg());
     }
 
     if (busy) {
@@ -1312,6 +1348,9 @@
       activeTab.title = t("tip.tab_info", { name: pl.name, count: countLabel });
     }
     updateTimeDisplay();
+    if (state.searchOpen) {
+      syncSearchPanelButtons();
+    }
 
     if (pl.tracks.length === 0) {
       const empty = document.createElement("li");
@@ -2034,6 +2073,7 @@
   async function togglePlaylistShade() {
     if (state.isMiniMode) return;
     state.isShaded = !state.isShaded;
+    if (state.isShaded) closeSearchPanel();
     el.playlistSection.classList.toggle("shaded", state.isShaded);
     el.btnPl.classList.toggle("active", !state.isShaded);
     if (!invoke) return;
@@ -2061,6 +2101,7 @@
     if (enterMini === state.isMiniMode) return;
 
     if (enterMini) {
+      closeSearchPanel();
       state.isMiniMode = true;
       el.app.classList.add("hidden");
       el.miniPlayer.classList.remove("hidden");
@@ -2635,15 +2676,343 @@
     }
   });
 
-  // Auto-submit when pasting a clean https:// URL into an empty box
+  // Unified URL vs Search detection + Decoupled Search UI Controller
+  function looksLikeUrl(raw) {
+    const s = (raw || "").trim();
+    if (!s || /\s/.test(s)) return false;
+    if (/^https?:\/\//i.test(s)) return true;
+    if (/^www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+/i.test(s)) return true;
+    if (/^(?:(?:m|music|www)\.)?(?:youtube\.com|youtu\.be)\//i.test(s)) return true;
+    if (
+      /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|tv|fm|me|be|co|es|uk|de|fr|it|pt|br|mx|ar|jp|music|audio|stream|live|app|dev|xyz|gg|ly|to|cc)(?:\/[^\s]*)?$/i.test(
+        s
+      )
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function normalizeUrlInput(raw) {
+    const s = (raw || "").trim();
+    if (/^https?:\/\//i.test(s)) return s;
+    return `https://${s}`;
+  }
+
+  // Pluggable search provider boundary (logic injected independently of the UI shell).
+  // Expected resolved shape: { status: "ok" | "unconfigured", items: Array<TrackLike>, message?: string }
+  let activeSearchProvider = async (_query) => ({
+    status: "unconfigured",
+    items: [],
+  });
+
+  function setSearchProvider(fn) {
+    if (typeof fn === "function") {
+      activeSearchProvider = fn;
+    }
+  }
+
+  function normalizeSearchKeyLocal(raw) {
+    return (raw || "").trim().replace(/\s+/g, " ").toLowerCase();
+  }
+
+  function minimizeSearchPanel() {
+    if (!el.searchPanel) return;
+    const wasSearching = state.isSearching;
+    state.searchOpen = false;
+    if (wasSearching) {
+      state.searchSeq++;
+      state.isSearching = false;
+      syncLoadingIndicators();
+      if (invoke) {
+        invoke("cancel_search").catch(() => {});
+      }
+    }
+    el.searchPanel.classList.add("hidden");
+    el.searchPanel.setAttribute("aria-hidden", "true");
+  }
+
+  function clearSearchState() {
+    minimizeSearchPanel();
+    state.searchQuery = "";
+    state.searchResults = [];
+    if (el.searchResultsList) {
+      el.searchResultsList.textContent = "";
+      el.searchResultsList.classList.add("hidden");
+    }
+    if (el.searchPanelEmpty) {
+      el.searchPanelEmpty.textContent = "";
+      el.searchPanelEmpty.classList.add("hidden");
+    }
+  }
+
+  function closeSearchPanel() {
+    minimizeSearchPanel();
+  }
+
+  function openSearchPanel(titleText) {
+    if (!el.searchPanel) return;
+    state.searchOpen = true;
+    el.searchPanelTitle.textContent = titleText;
+    el.searchPanel.classList.remove("hidden");
+    el.searchPanel.setAttribute("aria-hidden", "false");
+  }
+
+  function isTrackInActivePlaylist(item) {
+    if (!item || !item.target) return false;
+    const pl = getActivePlaylist();
+    const key = canonicalTrackKey(item.source || "remote", item.target);
+    return pl.tracks.some((tr) => canonicalTrackKey(tr.source, tr.target) === key);
+  }
+
+  function syncSearchPanelButtons() {
+    if (!el.searchResultsList) return;
+    const buttons = el.searchResultsList.querySelectorAll(".search-add-btn");
+    buttons.forEach((btn, idx) => {
+      const item = state.searchResults[idx];
+      if (!item) return;
+      const added = isTrackInActivePlaylist(item);
+      btn.classList.toggle("is-added", added);
+      btn.textContent = added ? "\u2713" : "+";
+      btn.title = added ? t("search.added") : t("search.add");
+      btn.setAttribute("aria-label", btn.title);
+    });
+  }
+
+  async function addSearchResultToPlaylist(item, { playNow = false } = {}) {
+    if (!item || !item.target) return;
+    const pl = getActivePlaylist();
+    const source = item.source || "remote";
+    const incomingKey = canonicalTrackKey(source, item.target);
+    const existingIdx = pl.tracks.findIndex(
+      (tr) => canonicalTrackKey(tr.source, tr.target) === incomingKey
+    );
+    if (existingIdx >= 0) {
+      if (playNow) {
+        closeSearchPanel();
+        playTrackAt(existingIdx, pl.id);
+        return;
+      }
+      const existingTrack = pl.tracks[existingIdx];
+      syncSearchPanelButtons();
+      setStatus(t("status.dup_skipped"), !el.audio.paused && el.audio.src ? "playing" : "");
+      await showInfoModal({
+        title: t("dup.title"),
+        message: t("dup.single_msg", { title: existingTrack.title }),
+        okLabel: t("dup.ok"),
+      });
+      return;
+    }
+
+    const startIdx = pl.tracks.length;
+    const track = {
+      id: item.id || `sr-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      title: String(item.title || t("pl.imported_track")),
+      artist: String(item.artist || t("pl.unknown_artist")),
+      duration: Number.isFinite(item.duration) && item.duration > 0 ? item.duration : null,
+      source,
+      target: String(item.target),
+      bitrate: null,
+    };
+
+    pl.tracks.push(track);
+    insertIntoShufflePending(pl, startIdx, 1);
+    renderTrackList();
+    scheduleSave();
+    syncSearchPanelButtons();
+    if (playNow) {
+      minimizeSearchPanel();
+      playTrackAt(startIdx, pl.id);
+      return;
+    }
+    minimizeSearchPanel();
+    setStatus(
+      t("status.search_added", { title: track.title }),
+      !el.audio.paused && el.audio.src ? "playing" : ""
+    );
+  }
+
+  function renderSearchPanelMessage(titleText, bodyText) {
+    state.searchResults = [];
+    openSearchPanel(titleText);
+    el.searchResultsList.textContent = "";
+    el.searchResultsList.classList.add("hidden");
+    el.searchPanelEmpty.textContent = bodyText;
+    el.searchPanelEmpty.classList.remove("hidden");
+  }
+
+  function renderSearchResults(query, items) {
+    const cleanItems = Array.isArray(items) ? items : [];
+    state.searchQuery = query;
+    state.searchResults = cleanItems;
+    openSearchPanel(t("search.title", { query }));
+    el.searchResultsList.textContent = "";
+
+    if (cleanItems.length === 0) {
+      el.searchResultsList.classList.add("hidden");
+      el.searchPanelEmpty.textContent = t("search.empty", { query });
+      el.searchPanelEmpty.classList.remove("hidden");
+      return;
+    }
+
+    el.searchPanelEmpty.classList.add("hidden");
+    el.searchResultsList.classList.remove("hidden");
+
+    cleanItems.forEach((item) => {
+      const li = document.createElement("li");
+      li.className = "search-result-item" + (item.is_official_audio ? " is-official" : "");
+      li.title = t("search.dblclick_tip");
+
+      const info = document.createElement("div");
+      info.className = "search-result-info";
+
+      const head = document.createElement("div");
+      head.className = "search-result-head";
+
+      const titleEl = document.createElement("span");
+      titleEl.className = "search-result-title";
+      titleEl.textContent = item.title || t("pl.imported_track");
+      titleEl.title = titleEl.textContent;
+      head.appendChild(titleEl);
+
+      if (item.is_official_audio) {
+        const badge = document.createElement("span");
+        badge.className = "search-badge-official";
+        badge.textContent = t("search.official_audio");
+        head.appendChild(badge);
+      }
+
+      const metaEl = document.createElement("div");
+      metaEl.className = "search-result-meta";
+      metaEl.textContent = item.artist || t("pl.unknown_artist");
+
+      info.append(head, metaEl);
+
+      const right = document.createElement("div");
+      right.className = "search-result-right";
+
+      const durEl = document.createElement("span");
+      durEl.className = "search-result-dur" + (item.is_live ? " is-live" : "");
+      if (item.is_live) {
+        durEl.textContent = t("search.live");
+      } else if (Number.isFinite(item.duration) && item.duration > 0) {
+        durEl.textContent = formatTime(item.duration);
+      } else {
+        durEl.textContent = "--:--";
+      }
+
+      const added = isTrackInActivePlaylist(item);
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "search-add-btn" + (added ? " is-added" : "");
+      addBtn.textContent = added ? "\u2713" : "+";
+      addBtn.title = added ? t("search.added") : t("search.add");
+      addBtn.setAttribute("aria-label", addBtn.title);
+      addBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        addSearchResultToPlaylist(item);
+      });
+
+      li.addEventListener("dblclick", (ev) => {
+        if (ev.target.closest("button")) return;
+        addSearchResultToPlaylist(item, { playNow: true });
+      });
+
+      right.append(durEl, addBtn);
+      li.append(info, right);
+      el.searchResultsList.appendChild(li);
+    });
+  }
+
+  async function runDecoupledSearch(rawQuery) {
+    const query = (rawQuery || "").trim();
+    if (!query || state.isAddingUrl || state.isSearching) return;
+
+    const mySeq = ++state.searchSeq;
+    state.isSearching = true;
+    state.searchQuery = query;
+    syncLoadingIndicators();
+    renderSearchPanelMessage(
+      t("search.title", { query }),
+      t("search.loading", { query })
+    );
+    setStatus(t("status.searching", { query }), "loading");
+
+    try {
+      const res = await activeSearchProvider(query);
+      if (mySeq !== state.searchSeq) return;
+      const isPlayingNow = !el.audio.paused && Boolean(el.audio.src);
+
+      if (res && res.status === "unconfigured") {
+        renderSearchPanelMessage(
+          t("search.title", { query }),
+          res.message || t("search.unconfigured")
+        );
+        setStatus(t("status.ready"), isPlayingNow ? "playing" : "");
+        return;
+      }
+
+      const items = Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : [];
+      renderSearchResults(query, items);
+      setStatus(t("status.ready"), isPlayingNow ? "playing" : "");
+    } catch (err) {
+      if (mySeq !== state.searchSeq) return;
+      const rawErr = String(err || "");
+      if (rawErr.includes("SEARCH_CANCELLED")) return;
+      const isPlayingNow = !el.audio.paused && Boolean(el.audio.src);
+      const msg = t("search.error", { err: rawErr });
+      renderSearchPanelMessage(t("search.title", { query }), msg);
+      setStatus(msg, isPlayingNow ? "playing" : "error");
+    } finally {
+      if (mySeq === state.searchSeq) {
+        state.isSearching = false;
+        syncLoadingIndicators();
+      }
+    }
+  }
+
+  // Wire default YouTube curated music search provider (Tauri Rust InnerTube + yt-dlp fallback)
+  if (invoke) {
+    setSearchProvider(async (query) => {
+      const items = await invoke("search_youtube", { query });
+      return { status: "ok", items };
+    });
+  }
+
+  window.WenAmpSearch = {
+    setProvider: setSearchProvider,
+    renderResults: renderSearchResults,
+    close: closeSearchPanel,
+  };
+
+  // Organic search lifecycle:
+  // - Clearing input wipes & closes search results.
+  // - Clicking inside input while results are open minimizes panel without wiping results.
+  // - Re-opens ONLY when pressing Enter or clicking the magnifying glass.
+  el.urlInput.addEventListener("input", () => {
+    if (el.urlInput.value.trim() === "") {
+      clearSearchState();
+    }
+  });
+
+  el.urlInput.addEventListener("pointerdown", () => {
+    if (state.searchOpen) {
+      minimizeSearchPanel();
+    }
+  });
+
+  // Auto-submit ONLY when pasting a URL pattern (Ctrl+V). Plain text paste never auto-searches.
   el.urlInput.addEventListener("paste", (ev) => {
-    if (state.isAddingUrl) return;
-    if (el.urlInput.value.trim() !== "") return;
+    if (state.isAddingUrl || state.isSearching) return;
     const pasted = ev.clipboardData?.getData("text")?.trim() || "";
-    if (pasted.startsWith("https://")) {
+    if (!pasted) return;
+    const wasEmpty = el.urlInput.value.trim() === "";
+    if (looksLikeUrl(pasted) && wasEmpty) {
       setTimeout(() => {
-        if (!state.isAddingUrl && el.urlInput.value.trim().startsWith("https://")) {
-          el.urlForm.requestSubmit();
+        const val = el.urlInput.value.trim();
+        if (!state.isAddingUrl && !state.isSearching && looksLikeUrl(val)) {
+          clearSearchState();
+          submitUrl(normalizeUrlInput(val));
         }
       }, 0);
     }
@@ -2651,8 +3020,32 @@
 
   el.urlForm.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    submitUrl(el.urlInput.value);
+    const val = el.urlInput.value.trim();
+    if (!val || state.isAddingUrl || state.isSearching) return;
+    if (looksLikeUrl(val)) {
+      clearSearchState();
+      submitUrl(normalizeUrlInput(val));
+      return;
+    }
+    // Reopen preserved results instantly if minimized for the exact same query
+    if (
+      !state.searchOpen &&
+      state.searchResults.length > 0 &&
+      normalizeSearchKeyLocal(val) === normalizeSearchKeyLocal(state.searchQuery)
+    ) {
+      renderSearchResults(state.searchQuery, state.searchResults);
+      return;
+    }
+    runDecoupledSearch(val);
   });
+
+  if (el.btnSearchClose) {
+    el.btnSearchClose.addEventListener("click", () => {
+      clearSearchState();
+      el.urlInput.value = "";
+      el.urlInput.focus();
+    });
+  }
 
   // Allow dropping a browser URL anywhere on WenAmp
   el.app.addEventListener("dragover", (ev) => {
@@ -2673,9 +3066,10 @@
     el.app.classList.remove("drop-url-active");
     if (state.dragFromIndex !== -1) return;
     const text = ev.dataTransfer?.getData("text/plain")?.trim() || "";
-    if (text.startsWith("https://")) {
+    if (looksLikeUrl(text)) {
       ev.preventDefault();
-      submitUrl(text);
+      closeSearchPanel();
+      submitUrl(normalizeUrlInput(text));
     }
   });
 
@@ -3225,7 +3619,14 @@
   el.btnPin.addEventListener("click", togglePin);
 
   // Custom Context Menu (blocks WebView2 browser menu outside text inputs)
+  function isContextMenuOpen() {
+    return el.ctxMenu && !el.ctxMenu.classList.contains("hidden");
+  }
+
   function hideContextMenu() {
+    if (el.ctxBackdrop) {
+      el.ctxBackdrop.classList.add("hidden");
+    }
     if (!el.ctxMenu) return;
     el.ctxMenu.classList.add("hidden");
     el.ctxMenu.setAttribute("aria-hidden", "true");
@@ -3277,6 +3678,9 @@
       el.ctxMenu.appendChild(btn);
     }
 
+    if (el.ctxBackdrop) {
+      el.ctxBackdrop.classList.remove("hidden");
+    }
     el.ctxMenu.classList.remove("hidden");
     el.ctxMenu.setAttribute("aria-hidden", "false");
 
@@ -3560,8 +3964,59 @@
     showDeckContextMenu(ev.clientX, ev.clientY);
   });
 
+  let swallowAfterCtxDismiss = false;
+  let swallowCtxTimer = null;
+
+  function armCtxDismissSwallow() {
+    swallowAfterCtxDismiss = true;
+    clearTimeout(swallowCtxTimer);
+    swallowCtxTimer = setTimeout(() => {
+      swallowAfterCtxDismiss = false;
+    }, 320);
+  }
+
+  if (el.ctxBackdrop) {
+    el.ctxBackdrop.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      hideContextMenu();
+      armCtxDismissSwallow();
+    });
+    el.ctxBackdrop.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      hideContextMenu();
+    });
+  }
+
+  for (const evtName of ["mousedown", "pointerup", "mouseup", "click", "dblclick"]) {
+    document.addEventListener(
+      evtName,
+      (ev) => {
+        if (!swallowAfterCtxDismiss) return;
+        if (ev.target.closest("#ctx-menu")) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (evtName === "click") {
+          swallowAfterCtxDismiss = false;
+          clearTimeout(swallowCtxTimer);
+        }
+      },
+      true
+    );
+  }
+
   document.addEventListener("pointerdown", (ev) => {
-    if (!ev.target.closest("#ctx-menu")) hideContextMenu();
+    if (isContextMenuOpen() && !ev.target.closest("#ctx-menu")) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      hideContextMenu();
+      armCtxDismissSwallow();
+      return;
+    }
+    if (state.searchOpen && !ev.target.closest(".url-bar-anchor")) {
+      minimizeSearchPanel();
+    }
   });
   window.addEventListener("blur", hideContextMenu);
   window.addEventListener("resize", hideContextMenu);
@@ -3578,6 +4033,11 @@
       if (isShortcutsOpen()) {
         ev.preventDefault();
         closeShortcutsModal();
+        return;
+      }
+      if (state.searchOpen) {
+        ev.preventDefault();
+        closeSearchPanel();
         return;
       }
       hideContextMenu();

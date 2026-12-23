@@ -69,7 +69,6 @@
 .win-btn,
 .mini-btn,
 .pl-bottom-btn,
-.filter-toggle-btn,
 .eq-preset-select {
   background: var(--btn-bg);
   color: var(--btn-text);

@@ -9,10 +9,11 @@ use perflog::PerfLogger;
 use proxy::{ProxyState, RegisteredStream};
 use security::safe_resolve_inside;
 use serde::{Deserialize, Serialize};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 use std::time::Instant;
 use storage::{ProjectDirs, SavedState, SkinInfo, DEFAULT_UI_SCALE};
 use tauri::{LogicalSize, Manager, PhysicalPosition, State};
+use youtube::{SearchCache, SearchCancellation, SearchResultItem};
 use ytdlp::{ResolvedAudio, TrackItem};
 
 struct AppState {
@@ -20,6 +21,8 @@ struct AppState {
     proxy: ProxyState,
     perf: PerfLogger,
     ytdlp_version: RwLock<String>,
+    search_cache: SearchCache,
+    search_cancel: Arc<SearchCancellation>,
 }
 
 fn detect_policy_issue(err: &str) -> Option<&'static str> {
@@ -175,6 +178,66 @@ fn log_perf_event(state: State<'_, AppState>, stage: String, detail: String) {
         .take(48)
         .collect();
     state.perf.log(&safe_stage, &detail);
+}
+
+#[tauri::command]
+async fn search_youtube(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<SearchResultItem>, String> {
+    let clean_query = youtube::sanitize_search_query(&query)?;
+    let cache_key = youtube::normalize_cache_key(&clean_query);
+
+    if let Some(cached) = state.search_cache.get(&cache_key) {
+        state
+            .perf
+            .log("yt.search.cache_hit", &format!("results={}", cached.len()));
+        return Ok(cached);
+    }
+
+    let ticket = state.search_cancel.next_ticket();
+    let cancel = Arc::clone(&state.search_cancel);
+    let proxy = state.proxy.clone();
+    let perf = state.perf.clone();
+    let ytdlp_bin = state.dirs.ytdlp_bin.clone();
+    let js_runtime = state.dirs.js_runtime.clone();
+    let q_for_task = clean_query.clone();
+
+    let search_fut = async move {
+        if let Some(items) = youtube::fast_search_youtube(&q_for_task, &proxy, &perf).await {
+            return Ok(items);
+        }
+        ytdlp::search_youtube_fallback(
+            &q_for_task,
+            6,
+            ytdlp_bin.as_deref(),
+            js_runtime.as_ref(),
+            &perf,
+        )
+        .await
+    };
+
+    let result = tokio::select! {
+        _ = cancel.wait_cancelled(ticket) => Err("SEARCH_CANCELLED".to_string()),
+        res = search_fut => res,
+    };
+
+    if state.search_cancel.is_stale(ticket) {
+        return Err("SEARCH_CANCELLED".to_string());
+    }
+
+    if let Ok(ref items) = result {
+        if !items.is_empty() {
+            state.search_cache.insert(cache_key, items.clone());
+        }
+    }
+
+    result
+}
+
+#[tauri::command]
+fn cancel_search(state: State<'_, AppState>) {
+    state.search_cancel.cancel_all();
 }
 
 #[tauri::command]
@@ -652,6 +715,8 @@ pub fn run() {
                 proxy,
                 perf,
                 ytdlp_version: RwLock::new("unknown".to_string()),
+                search_cache: SearchCache::new(),
+                search_cancel: Arc::new(SearchCancellation::new()),
             });
             if let Some(main_win) = app.get_webview_window("main") {
                 let _ = main_win.set_zoom(DEFAULT_UI_SCALE);
@@ -665,6 +730,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             check_ytdlp,
             log_perf_event,
+            search_youtube,
+            cancel_search,
             resolve_playlist,
             prepare_track,
             list_local_media,

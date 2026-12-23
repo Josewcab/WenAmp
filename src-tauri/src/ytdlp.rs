@@ -728,3 +728,131 @@ fn collect_audio_candidates(json: &Value) -> Vec<ResolvedAudio> {
     out.truncate(MAX_FORMAT_CANDIDATES);
     out
 }
+
+/// Fallback search via yt-dlp when native InnerTube search fails or returns 0 hits.
+/// Uses --no-js-runtimes + --flat-playlist + `--` argument barrier for speed and safety.
+pub async fn search_youtube_fallback(
+    clean_query: &str,
+    limit: usize,
+    ytdlp_bin: Option<&Path>,
+    js_runtime: Option<&(String, PathBuf)>,
+    perf: &PerfLogger,
+) -> Result<Vec<crate::youtube::SearchResultItem>, String> {
+    let t0 = Instant::now();
+    let safe_limit = limit.clamp(1, 10);
+    let search_spec = format!("ytsearch{}:{}", safe_limit, clean_query);
+
+    let mut cmd = new_ytdlp_command(ytdlp_bin);
+    cmd.args([
+        "--ignore-config",
+        "--no-cache-dir",
+        "--no-warnings",
+        "--force-ipv4",
+    ]);
+    apply_profile_args(&mut cmd, EXTRACTION_PROFILES[0], js_runtime);
+    cmd.args([
+        "--socket-timeout",
+        "10",
+        "--flat-playlist",
+        "--extractor-args",
+        "youtube:player_skip=configs,webpage",
+        "--dump-single-json",
+        "--",
+    ])
+    .arg(&search_spec);
+
+    let output = timeout(Duration::from_secs(20), cmd.output())
+        .await
+        .map_err(|_| "Tiempo de espera agotado al buscar en YouTube.".to_string())?
+        .map_err(|e| format!("Error al ejecutar yt-dlp: {}", e))?;
+
+    if !output.status.success() {
+        let stderr = collect_stderr(&output.stderr);
+        let first = stderr.split(" | ").next().unwrap_or("Error en búsqueda.");
+        perf.log(
+            "ytdlp.search_fallback.error",
+            &format!("ms={} err={}", t0.elapsed().as_millis(), first),
+        );
+        return Err(format!("No se pudo buscar en YouTube: {}", first));
+    }
+
+    let json: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| "No se pudo interpretar la respuesta de búsqueda.".to_string())?;
+
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+    if let Some(entries) = json.get("entries").and_then(|v| v.as_array()) {
+        for entry in entries {
+            let Some(id) = entry.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if !is_valid_yt_id(id) || !seen.insert(id.to_string()) {
+                continue;
+            }
+            let raw_title = entry
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if raw_title.is_empty()
+                || raw_title == "[Deleted video]"
+                || raw_title == "[Private video]"
+            {
+                continue;
+            }
+            let artist = entry
+                .get("uploader")
+                .or_else(|| entry.get("channel"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("YouTube")
+                .trim()
+                .to_string();
+            let duration = entry
+                .get("duration")
+                .and_then(|v| v.as_f64())
+                .filter(|&d| d > 0.0);
+            let live_status = entry
+                .get("live_status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let is_live = live_status == "is_live"
+                || entry
+                    .get("is_live")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+            let lower_artist = artist.to_lowercase();
+            let is_official_audio =
+                !is_live && (lower_artist.ends_with(" - topic") || lower_artist.ends_with(" - tema"));
+            let title = if is_official_audio {
+                crate::youtube::clean_music_title(raw_title)
+            } else {
+                raw_title.to_string()
+            };
+
+            items.push(crate::youtube::SearchResultItem {
+                id: id.to_string(),
+                title,
+                artist,
+                duration,
+                source: "remote".to_string(),
+                target: format!("https://www.youtube.com/watch?v={}", id),
+                is_official_audio,
+                is_live,
+            });
+        }
+    }
+
+    // Float Official Audio to slot #1 if found
+    if let Some(pos) = items.iter().position(|i| i.is_official_audio) {
+        if pos > 0 {
+            let item = items.remove(pos);
+            items.insert(0, item);
+        }
+    }
+
+    perf.log(
+        "ytdlp.search_fallback.ok",
+        &format!("results={} ms={}", items.len(), t0.elapsed().as_millis()),
+    );
+    Ok(items)
+}

@@ -203,36 +203,46 @@
           <span class="groove"></span>
         </div>
 
-        <!-- Modern URL Capsule (Skin-adaptive Pill + Internet Globe) + Quick Filter -->
-        <form id="url-form" class="url-bar">
-          <div id="url-pill" class="url-pill">
-            <span class="url-pill-badge" aria-hidden="true" data-i18n-title="tip.url_globe" title="Enlace web (YouTube / audio)">
-              <svg class="url-globe-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="9"></circle>
-                <ellipse cx="12" cy="12" rx="4.2" ry="9"></ellipse>
-                <line x1="3.4" y1="9" x2="20.6" y2="9"></line>
-                <line x1="3.4" y1="15" x2="20.6" y2="15"></line>
-              </svg>
-            </span>
-            <input
-              id="url-input"
-              class="url-input"
-              type="url"
-              data-i18n-placeholder="ph.url"
-              placeholder="Pega un enlace de YouTube o playlist..."
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <button id="btn-add-url" class="url-pill-submit" type="submit" data-i18n-title="tip.add_url" title="Añadir URL">+</button>
+        <!-- Unified Search / URL Capsule + Decoupled Search Results Panel -->
+        <div class="url-bar-anchor">
+          <form id="url-form" class="url-bar">
+            <div id="url-pill" class="url-pill">
+              <span class="url-pill-badge" aria-hidden="true" data-i18n-title="tip.url_globe" title="Buscar en YouTube o pegar enlace web">
+                <svg class="url-globe-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <ellipse cx="12" cy="12" rx="4.2" ry="9"></ellipse>
+                  <line x1="3.4" y1="9" x2="20.6" y2="9"></line>
+                  <line x1="3.4" y1="15" x2="20.6" y2="15"></line>
+                </svg>
+              </span>
+              <input
+                id="url-input"
+                class="url-input"
+                type="text"
+                data-i18n-placeholder="ph.url"
+                placeholder="Buscar en YouTube o pegar enlace..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button id="btn-add-url" class="url-pill-submit" type="submit" data-i18n-title="tip.add_url" data-i18n-aria="tip.add_url" title="Buscar o añadir enlace" aria-label="Buscar o añadir enlace">
+                <svg class="url-search-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="8.5" cy="8.5" r="5"></circle>
+                  <line x1="12.4" y1="12.4" x2="16.8" y2="16.8"></line>
+                </svg>
+              </button>
+            </div>
+          </form>
+
+          <!-- Floating Search Results Panel (UI shell decoupled from search engine) -->
+          <div id="search-results-panel" class="search-results-panel hidden" role="region" aria-hidden="true">
+            <div class="search-panel-header">
+              <span id="search-panel-title" class="search-panel-title"></span>
+              <button id="btn-search-close" class="win-btn search-close-btn" type="button" data-i18n-title="tip.close" title="Cerrar">&times;</button>
+            </div>
+            <ul id="search-results-list" class="search-results-list" role="listbox"></ul>
+            <div id="search-panel-empty" class="search-panel-empty hidden"></div>
           </div>
-          <button id="btn-filter-toggle" class="filter-toggle-btn" type="button" data-i18n-title="tip.filter" title="Filtrar playlist (tecla J)">
-            <svg class="filter-icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="8.5" cy="8.5" r="5"></circle>
-              <line x1="12.4" y1="12.4" x2="16.5" y2="16.5"></line>
-            </svg>
-            <span>J</span>
-          </button>
-        </form>
+        </div>
 
         <!-- Quick Jump-to-File Filter Bar -->
         <div id="filter-bar" class="filter-bar hidden">
@@ -271,14 +281,19 @@
         <!-- Draggable Track List -->
         <ul id="track-list" class="track-list" role="listbox" data-i18n-aria="aria.track_list" aria-label="Lista de reproducción"></ul>
 
-        <!-- Winamp Classic Bottom Bar: IMP / EXP / CLR + Time Readout -->
+        <!-- Winamp Classic Bottom Bar: IMP / EXP / CLR + Time Readout + J Filter -->
         <div class="playlist-footer">
           <div class="playlist-footer-btns">
             <button id="btn-import-pl" class="pl-bottom-btn" type="button" data-i18n-title="tip.import_pl" title="Importar playlist (.wenamp.json)">IMP</button>
             <button id="btn-export-pl" class="pl-bottom-btn" type="button" data-i18n-title="tip.export_pl" title="Exportar playlist actual para compartir">EXP</button>
             <button id="btn-clear-pl" class="pl-bottom-btn pl-bottom-btn-danger" type="button" data-i18n-title="tip.clear_pl" title="Vaciar cola">CLR</button>
           </div>
-          <span id="playlist-time-summary" class="pl-footer-time">00:00 / 00:00</span>
+          <div class="playlist-footer-right">
+            <span id="playlist-time-summary" class="pl-footer-time">00:00 / 00:00</span>
+            <button id="btn-filter-toggle" class="pl-bottom-btn pl-filter-btn" type="button" data-i18n-title="tip.filter" title="Filtrar playlist (tecla J)">
+              <span class="btn-led" aria-hidden="true"></span><span>J</span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -356,6 +371,7 @@
         </div>
       </div>
     </div>
+    <div id="ctx-backdrop" class="ctx-backdrop hidden" aria-hidden="true"></div>
     <div id="ctx-menu" class="ctx-menu hidden" role="menu" aria-hidden="true"></div>
     <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
 
