@@ -3085,12 +3085,14 @@
     runDecoupledSearch(val);
   });
 
+  function resetAndCloseSearch() {
+    clearSearchState();
+    el.urlInput.value = "";
+    el.urlInput.focus();
+  }
+
   if (el.btnSearchClose) {
-    el.btnSearchClose.addEventListener("click", () => {
-      clearSearchState();
-      el.urlInput.value = "";
-      el.urlInput.focus();
-    });
+    el.btnSearchClose.addEventListener("click", resetAndCloseSearch);
   }
 
   if (el.searchBackdrop) {
@@ -4096,9 +4098,25 @@
         closeShortcutsModal();
         return;
       }
+      if (isContextMenuOpen()) {
+        ev.preventDefault();
+        hideContextMenu();
+        return;
+      }
       if (state.searchOpen) {
         ev.preventDefault();
-        closeSearchPanel();
+        resetAndCloseSearch();
+        return;
+      }
+      if (!el.filterBar.classList.contains("hidden")) {
+        ev.preventDefault();
+        toggleFilterBar(false);
+        return;
+      }
+      if (el.urlInput && (el.urlInput.value !== "" || state.searchResults.length > 0)) {
+        ev.preventDefault();
+        clearSearchState();
+        el.urlInput.value = "";
         return;
       }
       hideContextMenu();
