@@ -405,6 +405,7 @@ pub fn list_local_media(dirs: &ProjectDirs) -> Result<Vec<TrackItem>, String> {
             artist: "Local (media/)".to_string(),
             duration: None,
             bitrate: None,
+            unavailable: false,
             source: "local".to_string(),
             target: fname,
         });
@@ -498,6 +499,7 @@ pub fn import_local_media_file(
         artist: "Archivo local".to_string(),
         duration: None,
         bitrate: None,
+        unavailable: false,
         source: "local".to_string(),
         target: safe_name,
     })

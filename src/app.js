@@ -157,6 +157,8 @@
     searchQuery: "",
     searchResults: [],
     searchSeq: 0,
+    searchIdleTrackChanges: 0,
+    autoSkipChain: 0,
     isSeeking: false,
     isPinned: false,
     normalWindowSnapshot: null,
@@ -1378,7 +1380,8 @@
       li.className =
         "track-item" +
         (isPlayingRow ? " active" : "") +
-        (isLoadingRow ? " loading" : "");
+        (isLoadingRow ? " loading" : "") +
+        (track.unavailable ? " is-unavailable" : "");
       li.dataset.index = String(idx);
 
       const idxEl = document.createElement("span");
@@ -1443,7 +1446,15 @@
         });
       }
 
-      li.append(idxEl, info, dur, rm);
+      if (track.unavailable) {
+        const deadBadge = document.createElement("span");
+        deadBadge.className = "track-badge-dead";
+        deadBadge.textContent = t("track.source_removed");
+        deadBadge.title = t("tip.source_removed");
+        li.append(idxEl, info, deadBadge, dur, rm);
+      } else {
+        li.append(idxEl, info, dur, rm);
+      }
       el.trackList.appendChild(li);
     });
   }
@@ -1770,11 +1781,20 @@
     return `${artist}${track.title}`.toUpperCase();
   }
 
-  async function playTrackAt(index, playlistId = null, targetShufflePos = null) {
+  async function playTrackAt(
+    index,
+    playlistId = null,
+    targetShufflePos = null,
+    { fromAutoAdvance = false } = {}
+  ) {
     const pl = playlistId
       ? state.playlists.find((p) => p.id === playlistId) || getActivePlaylist()
       : getActivePlaylist();
     if (!pl || index < 0 || index >= pl.tracks.length) return;
+
+    if (!fromAutoAdvance) {
+      state.autoSkipChain = 0;
+    }
 
     const mySeq = ++state.playSeq;
     cancelPendingPrefetch();
@@ -1808,7 +1828,9 @@
       if (prepared.artist) track.artist = prepared.artist;
       if (prepared.duration && !track.duration) track.duration = prepared.duration;
       if (prepared.bitrate) track.bitrate = prepared.bitrate;
+      if (track.unavailable) track.unavailable = false;
 
+      state.autoSkipChain = 0;
       state.loadingPlaylistId = null;
       state.loadingTrackIndex = -1;
       state.playingPlaylistId = pl.id;
@@ -1850,12 +1872,51 @@
       updateModeButtons();
       renderPlaylistTabs();
       updateMediaSession(track);
+      tickSearchAutoClean();
       schedulePrefetchNext(index, mySeq, pl.id);
     } catch (err) {
       if (mySeq !== state.playSeq) return;
       state.loadingPlaylistId = null;
       state.loadingTrackIndex = -1;
       state.streamCache.delete(`${track.source}:${track.target}`);
+
+      const rawErr = String(err || "");
+      if (rawErr.startsWith("SOURCE_UNAVAILABLE::")) {
+        track.unavailable = true;
+        scheduleSave();
+        renderTrackList();
+        syncLoadingIndicators();
+        setStatus(
+          t("status.source_unavailable", { title: track.title }),
+          isCurrentlyPlaying ? "playing" : "error"
+        );
+        updateModeButtons();
+
+        // In continuous playback (auto-advance), skip removed YouTube track cleanly (capped to avoid infinite loop)
+        if (fromAutoAdvance) {
+          state.playingPlaylistId = pl.id;
+          state.currentTrackIndex = index;
+          if (state.shuffle) {
+            syncShuffleOnPlay(pl, index, targetShufflePos);
+          }
+          const maxSkips = Math.min(5, Math.max(0, pl.tracks.length - 1));
+          if (state.autoSkipChain < maxSkips) {
+            state.autoSkipChain++;
+            const nextTarget = pickNextTarget(1);
+            if (nextTarget && nextTarget.index !== index) {
+              setTimeout(() => {
+                if (mySeq === state.playSeq) {
+                  playTrackAt(nextTarget.index, nextTarget.playlistId, nextTarget.shufflePos, {
+                    fromAutoAdvance: true,
+                  });
+                }
+              }, 650);
+            }
+          }
+        }
+        return;
+      }
+
       renderTrackList();
       syncLoadingIndicators();
       handleBackendPlaybackError(err, isCurrentlyPlaying);
@@ -2699,7 +2760,7 @@
   el.audio.addEventListener("ended", () => {
     const target = pickNextTarget(1);
     if (target) {
-      playTrackAt(target.index, target.playlistId, target.shufflePos);
+      playTrackAt(target.index, target.playlistId, target.shufflePos, { fromAutoAdvance: true });
     } else {
       setStatus(t("status.ended"), "");
       updateModeButtons();
@@ -2775,10 +2836,31 @@
     }
   }
 
+  const SEARCH_IDLE_CLEAN_TRACKS = 2;
+
+  function tickSearchAutoClean() {
+    if (!el.urlInput) return;
+    const hasSearchContent = el.urlInput.value.trim() !== "" || state.searchResults.length > 0;
+    if (!hasSearchContent) {
+      state.searchIdleTrackChanges = 0;
+      return;
+    }
+    if (state.searchOpen || document.activeElement === el.urlInput) {
+      state.searchIdleTrackChanges = 0;
+      return;
+    }
+    state.searchIdleTrackChanges++;
+    if (state.searchIdleTrackChanges >= SEARCH_IDLE_CLEAN_TRACKS) {
+      clearSearchState();
+      el.urlInput.value = "";
+    }
+  }
+
   function clearSearchState() {
     minimizeSearchPanel();
     state.searchQuery = "";
     state.searchResults = [];
+    state.searchIdleTrackChanges = 0;
     if (el.searchResultsList) {
       el.searchResultsList.textContent = "";
       el.searchResultsList.classList.add("hidden");
@@ -2796,6 +2878,7 @@
   function openSearchPanel(titleText) {
     if (!el.searchPanel) return;
     state.searchOpen = true;
+    state.searchIdleTrackChanges = 0;
     el.searchPanelTitle.textContent = titleText;
     if (el.searchBackdrop) {
       el.searchBackdrop.classList.remove("hidden");
@@ -3036,6 +3119,7 @@
   // - Clicking inside input while results are open minimizes panel without wiping results.
   // - Re-opens ONLY when pressing Enter or clicking the magnifying glass.
   el.urlInput.addEventListener("input", () => {
+    state.searchIdleTrackChanges = 0;
     if (el.urlInput.value.trim() === "") {
       clearSearchState();
     }
@@ -3354,6 +3438,11 @@
 
   async function handleBackendPlaybackError(err, isPlayingNow) {
     const raw = String(err || "");
+    if (raw.startsWith("SOURCE_UNAVAILABLE::")) {
+      const detail = raw.split("::").slice(2).join("::") || raw;
+      setStatus(t("status.source_unavailable", { title: detail }), isPlayingNow ? "playing" : "error");
+      return;
+    }
     if (raw.startsWith("POLICY_ALERT::")) {
       const parts = raw.split("::");
       const diag = parts[1] || "WenAmp | policy_alert";

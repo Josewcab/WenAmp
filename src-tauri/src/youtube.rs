@@ -270,6 +270,7 @@ fn collect_playlist_renderers(val: &Value, out: &mut Vec<TrackItem>, seen: &mut 
                                 artist,
                                 duration,
                                 bitrate: None,
+                                unavailable: false,
                                 source: "remote".to_string(),
                                 target: format!("https://www.youtube.com/watch?v={}", vid),
                             });

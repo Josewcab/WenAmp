@@ -1760,6 +1760,27 @@ body {
   outline: 1px solid var(--warn);
 }
 
+.track-item.is-unavailable .track-name,
+.track-item.is-unavailable .track-idx,
+.track-item.is-unavailable .track-dur {
+  opacity: 0.66;
+}
+
+.track-badge-dead {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: var(--danger-btn-bg);
+  color: var(--danger-btn-text);
+  border: 1px solid var(--danger);
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.2;
+}
+
 .track-item.dragging {
   opacity: 0.28;
   background: var(--lcd-bg);

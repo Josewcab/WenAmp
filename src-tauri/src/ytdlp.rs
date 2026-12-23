@@ -60,6 +60,8 @@ pub struct TrackItem {
     pub duration: Option<f64>,
     #[serde(default)]
     pub bitrate: Option<u32>,
+    #[serde(default)]
+    pub unavailable: bool,
     pub source: String, // "remote" | "local"
     pub target: String, // https URL for remote, filename in media/ for local
 }
@@ -264,6 +266,7 @@ pub async fn resolve_playlist(
                 artist,
                 duration,
                 bitrate: None,
+                unavailable: false,
                 source: "remote".to_string(),
                 target,
             });
@@ -340,6 +343,7 @@ pub async fn resolve_playlist(
             artist,
             duration,
             bitrate: None,
+            unavailable: false,
             source: "remote".to_string(),
             target,
         }],

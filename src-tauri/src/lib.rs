@@ -25,6 +25,36 @@ struct AppState {
     search_cancel: Arc<SearchCancellation>,
 }
 
+fn detect_unavailable_source(err: &str) -> Option<&'static str> {
+    let lower = err.to_ascii_lowercase();
+    if lower.contains("private video") {
+        return Some("private");
+    }
+    if lower.contains("copyright claim") || lower.contains("due to a copyright") {
+        return Some("copyright");
+    }
+    if lower.contains("account associated with this video has been terminated")
+        || lower.contains("uploader has closed their youtube account")
+    {
+        return Some("account_terminated");
+    }
+    if lower.contains("this video has been removed")
+        || lower.contains("removed by the uploader")
+        || lower.contains("removed for violating")
+    {
+        return Some("removed");
+    }
+    if lower.contains("video unavailable")
+        || lower.contains("this video is unavailable")
+        || lower.contains("this video is no longer available")
+        || lower.contains("members-only content")
+        || lower.contains("join this channel to get access")
+    {
+        return Some("unavailable");
+    }
+    None
+}
+
 fn detect_policy_issue(err: &str) -> Option<&'static str> {
     let lower = err.to_ascii_lowercase();
     if lower.contains("javascript runtime")
@@ -263,6 +293,12 @@ async fn resolve_playlist(
     )
     .await
     .map_err(|err| {
+        if let Some(reason) = detect_unavailable_source(&err) {
+            state
+                .perf
+                .log("resolve_playlist.source_unavailable", &format!("reason={}", reason));
+            return format!("SOURCE_UNAVAILABLE::{}::{}", reason, err);
+        }
         if let Some(reason) = detect_policy_issue(&err) {
             let diag = build_anonymous_diagnostic(&state, reason, &["fast_no_js", "default_js_fallback"]);
             return format!("POLICY_ALERT::{}::{}", diag, err);
@@ -358,6 +394,12 @@ async fn prepare_track(
                 {
                     Ok(c) => c,
                     Err(e) => {
+                        if let Some(reason) = detect_unavailable_source(&e) {
+                            state
+                                .perf
+                                .log("prepare_track.source_unavailable", &format!("reason={}", reason));
+                            return Err(format!("SOURCE_UNAVAILABLE::{}::{}", reason, e));
+                        }
                         failed_profiles.push(profile.name);
                         last_err = e;
                         continue;
@@ -748,4 +790,33 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar WenAmp");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_removed_private_and_unavailable_youtube_sources() {
+        assert_eq!(
+            detect_unavailable_source("ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader"),
+            Some("removed")
+        );
+        assert_eq!(
+            detect_unavailable_source("ERROR: [youtube] abc: Private video. Sign in if you've been granted access"),
+            Some("private")
+        );
+        assert_eq!(
+            detect_unavailable_source("ERROR: [youtube] abc: Video unavailable. This video is no longer available due to a copyright claim"),
+            Some("copyright")
+        );
+        assert_eq!(
+            detect_unavailable_source("ERROR: [youtube] abc: Video unavailable"),
+            Some("unavailable")
+        );
+        assert_eq!(
+            detect_unavailable_source("HTTP Error 403: Forbidden"),
+            None
+        );
+    }
 }
