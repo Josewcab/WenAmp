@@ -2698,6 +2698,12 @@ body {
   opacity: 0.85;
 }
 
+.track-item.loading .track-idx {
+  align-self: center;
+  justify-content: center;
+  padding-top: 0;
+}
+
 .track-info {
   flex: 1;
   min-width: 0;

@@ -7,10 +7,15 @@ $distDir = Join-Path $root "dist\WenAmp"
 # Ensure cargo is on PATH
 $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
 
-Write-Host "==> Compiling WenAmp (release)..."
+Write-Host "==> Compiling WenAmp (release, stripped local path metadata)..."
+$remapFlags = "--remap-path-prefix=$root=/wenamp"
+if ($env:USERPROFILE) {
+    $remapFlags += " --remap-path-prefix=$env:USERPROFILE=/user"
+}
+$env:RUSTFLAGS = $remapFlags
 Push-Location $tauriDir
 try {
-    & cargo build --release
+    & cargo build --release --offline
     if ($LASTEXITCODE -ne 0) {
         throw "cargo build --release failed with exit code $LASTEXITCODE"
     }
