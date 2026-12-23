@@ -87,6 +87,10 @@ Skins are injected into `<style id="skin-style">` **after** `src/styles.css`. Ov
 | `--btn-text` | Button label color (`PIN`, `EQ`, `PL`, `SHUFFLE`, `IMP`, `EXP`, `CLR`) |
 | `--btn-hi` | Light button bevel border |
 | `--btn-lo` | Dark button bevel border |
+| `--danger-btn-bg` | Soft red fill for destructive actions (`CLR`, delete confirmation buttons) |
+| `--danger-btn-text` | Soft destructive button label color |
+| `--danger-btn-hi` | Light bevel border for destructive buttons |
+| `--danger-btn-lo` | Dark bevel border for destructive buttons |
 | `--ctrl-inset-hi` | Inner top-left specular bevel on transport keys |
 | `--ctrl-inset-lo` | Inner bottom-right bevel shadow on transport keys |
 | `--ctrl-icon-fill` | Fill color of engraved transport SVG glyphs |
@@ -101,15 +105,20 @@ Skins are injected into `<style id="skin-style">` **after** `src/styles.css`. Ov
 | `--vol-track` | Volume slider gradient track |
 | `--bal-track` | Symmetric L/R balance slider track |
 
-### URL Capsule & Playlist Tabs
+### Search / URL Capsule, Results Panel & Playlist Tabs
 | Variable | Role |
 |---|---|
-| `--url-pill-bg` | URL capsule background |
-| `--url-pill-border` | URL capsule border |
+| `--url-pill-bg` | Search / URL capsule background |
+| `--url-pill-border` | Search / URL capsule border |
 | `--url-badge-bg` | Left circular medallion holding the globe SVG |
 | `--url-badge-fg` | Stroke color of the globe SVG |
-| `--url-submit-bg` | Circular `+` button background inside the URL capsule |
-| `--url-submit-fg` | `+` icon color inside the URL capsule |
+| `--url-submit-bg` | Circular search (`🔍`) button background inside the capsule |
+| `--url-submit-fg` | Search (`🔍`) icon color inside the capsule |
+| `--search-glow-border` | Luminous border color for the floating search results panel |
+| `--search-glow-outer` | Soft outer halo glow for the search results panel |
+| `--search-glow-inner` | Subtle inner rim shimmer for the search panel & rows |
+| `--search-shadow-drop` | Drop shadow color behind the search results panel |
+| `--search-scrim` | Translucent background dim scrim while results are open |
 | `--tab-bg` | Inactive playlist tab background |
 | `--tab-active-bg` | Active playlist tab background |
 | `--tab-border` | Playlist tab border |
@@ -146,10 +155,12 @@ Skins are injected into `<style id="skin-style">` **after** `src/styles.css`. Ov
 | `.transport-cluster`, `.ctrl-btn`, `.ctrl-icon` | Transport key housing, keys, and SVG icons |
 | `.led-btn`, `.btn-led` | LED toggle buttons (`EQ`, `PL`, `SHUFFLE`, `RPT`) |
 | `.eq-panel`, `.eq-vslider`, `.eq-vslider::-webkit-slider-thumb` | 10-band EQ and vertical faders |
-| `.url-pill`, `.url-pill-badge`, `.url-pill-submit`, `.filter-toggle-btn` | URL globe capsule and `J` filter button |
+| `.url-pill`, `.url-pill-badge`, `.url-pill-submit` | Unified search/URL globe capsule and magnifying glass (`🔍`) button |
+| `.search-results-panel`, `.search-result-item`, `.search-badge-official`, `.search-result-dur`, `.search-add-btn`, `.search-backdrop` | Floating search results panel, `OFFICIAL AUDIO` badge, duration readout, `+` button & background dim scrim |
 | `.pl-tab`, `.pl-tab.active`, `.pl-tab-count` | Playlist cassette tabs |
 | `.track-list`, `.track-item`, `.track-item.active`, `.track-name`, `.track-sub`, `.track-dur` | Playlist rows |
-| `.pl-bottom-btn`, `.pl-footer-time` | Footer `IMP / EXP / CLR` buttons & time readout |
+| `.pl-bottom-btn`, `.pl-bottom-btn-danger`, `.pl-filter-btn`, `.pl-footer-time` | Footer `IMP / EXP / CLR` buttons, time readout & `J` Jump-to-File button |
+| `.confirm-card`, `.shortcuts-card` | Confirmation / info modals and keyboard shortcuts dialog |
 | `.ctx-menu`, `.ctx-item` | Custom right-click context menu |
 | `.statusbar` | Bottom status bar |
 | `.mini-pill`, `.mini-lcd`, `.mini-play-btn`, `.mini-nav-btn`, `.mini-expand-btn` | Floating Walkman Mini-Bar (`272×52`) |
@@ -190,6 +201,10 @@ Save as `skins/my-custom-skin.css`:
   --btn-text: #f3ecff;
   --btn-hi: #554680;
   --btn-lo: #100c1c;
+  --danger-btn-bg: rgba(255, 85, 119, 0.16);
+  --danger-btn-text: #ff9eb2;
+  --danger-btn-hi: rgba(255, 85, 119, 0.36);
+  --danger-btn-lo: rgba(94, 20, 38, 0.72);
   --vol-track: linear-gradient(90deg, #3ef2ff 0%, #b366ff 60%, #ff4fd8 100%);
   --bal-track: linear-gradient(90deg, #3ef2ff 0%, #3d315c 50%, #3ef2ff 100%);
   --groove-color: rgba(255, 79, 216, 0.25);
@@ -206,6 +221,11 @@ Save as `skins/my-custom-skin.css`:
   --tab-active-bg: #292040;
   --tab-border: #3d315c;
   --tab-active-accent: rgba(62, 242, 255, 0.7);
+  --search-glow-border: rgba(62, 242, 255, 0.55);
+  --search-glow-outer: rgba(62, 242, 255, 0.24);
+  --search-glow-inner: rgba(62, 242, 255, 0.12);
+  --search-shadow-drop: rgba(0, 0, 0, 0.7);
+  --search-scrim: rgba(8, 5, 16, 0.5);
   --ctrl-inset-hi: rgba(255, 255, 255, 0.14);
   --ctrl-inset-lo: rgba(0, 0, 0, 0.55);
   --ctrl-icon-fill: #d8ccff;
@@ -240,6 +260,6 @@ Mandatory requirements:
 1. Return ONLY a single CSS code block ready to save as `skins/<kebab-case-name>.css` (ASCII a-z, 0-9, -, _ only).
 2. FORBIDDEN tokens: `@import`, `url(`, `javascript:`, `expression(`, `</style`, `behavior:`, `-moz-binding` (do not even write them inside comments).
 3. Max 64 KB. No external assets or data URIs; craft textures and depth using CSS gradients, shadows, and borders.
-4. Define ALL `:root` variables listed in SKINS_GUIDE.en.md with strong, readable contrast across the LCD, playlist (idle & active), buttons, 10-band EQ, URL capsule, tabs, context menu, and Walkman Mini-Bar (`272x52`).
-5. Add signature styling overrides on key selectors (`.seek-slider::-webkit-slider-thumb`, `.lcd-left`, `.ctrl-btn`, `.mini-pill`, `.track-item.active`) without breaking layout sizing.
+4. Define ALL `:root` variables listed in SKINS_GUIDE.en.md with strong, readable contrast across the LCD, playlist (idle & active), buttons (including soft destructive buttons), 10-band EQ, search capsule & floating results panel (glow border & scrim), tabs, modals, context menu, and Walkman Mini-Bar (`272x52`).
+5. Add signature styling overrides on key selectors (`.seek-slider::-webkit-slider-thumb`, `.lcd-left`, `.ctrl-btn`, `.search-results-panel`, `.mini-pill`, `.track-item.active`) without breaking layout sizing.
 ```

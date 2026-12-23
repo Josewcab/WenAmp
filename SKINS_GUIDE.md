@@ -87,6 +87,10 @@ Todas las skins se cargan en `<style id="skin-style">` **después** de `src/styl
 | `--btn-text` | Texto de botones (`PIN`, `EQ`, `PL`, `SHUFFLE`, `IMP`, `EXP`, `CLR`) |
 | `--btn-hi` | Borde biselado claro del botón |
 | `--btn-lo` | Borde biselado oscuro del botón |
+| `--danger-btn-bg` | Fondo rojo suave para acciones peligrosas (`CLR`, botón destructivo en popups) |
+| `--danger-btn-text` | Texto del botón destructivo suave |
+| `--danger-btn-hi` | Borde biselado claro del botón destructivo |
+| `--danger-btn-lo` | Borde biselado oscuro del botón destructivo |
 | `--ctrl-inset-hi` | Brillo interior superior-izquierdo de las teclas de transporte |
 | `--ctrl-inset-lo` | Sombra interior inferior-derecha de las teclas de transporte |
 | `--ctrl-icon-fill` | Relleno de los iconos SVG grabados (`Prev`, `Play`, `Pause`, `Stop`, `Next`, `Eject`) |
@@ -101,15 +105,20 @@ Todas las skins se cargan en `<style id="skin-style">` **después** de `src/styl
 | `--vol-track` | Degradado de la pista de volumen |
 | `--bal-track` | Degradado simétrico de la pista de balance L/R |
 
-### Cápsula de URL y Pestañas de Playlists
+### Cápsula de búsqueda/URL, panel de resultados y pestañas de Playlists
 | Variable | Rol |
 |---|---|
-| `--url-pill-bg` | Fondo de la cápsula de entrada de URL |
-| `--url-pill-border` | Borde de la cápsula de URL |
+| `--url-pill-bg` | Fondo de la cápsula de búsqueda y URL |
+| `--url-pill-border` | Borde de la cápsula de búsqueda y URL |
 | `--url-badge-bg` | Círculo izquierdo que aloja el globo terráqueo SVG |
 | `--url-badge-fg` | Color del trazo del globo terráqueo SVG |
-| `--url-submit-bg` | Fondo del botón `+` circular dentro de la cápsula |
-| `--url-submit-fg` | Color del signo `+` dentro de la cápsula |
+| `--url-submit-bg` | Fondo del botón circular de lupa (`🔍`) dentro de la cápsula |
+| `--url-submit-fg` | Color del icono de lupa (`🔍`) dentro de la cápsula |
+| `--search-glow-border` | Borde luminoso del panel flotante de resultados de búsqueda |
+| `--search-glow-outer` | Halo exterior suave del panel de resultados |
+| `--search-glow-inner` | Resplandor interior del panel y filas de búsqueda |
+| `--search-shadow-drop` | Sombra proyectada del panel de resultados |
+| `--search-scrim` | Velo translúcido que ensombrece el fondo mientras el panel está abierto |
 | `--tab-bg` | Fondo de pestañas de playlist inactivas |
 | `--tab-active-bg` | Fondo de la pestaña de playlist activa |
 | `--tab-border` | Borde de las pestañas |
@@ -148,10 +157,12 @@ Si quieres ir más allá de los colores y cambiar geometría, texturas, pulgares
 | `.transport-cluster`, `.ctrl-btn`, `.ctrl-icon` | Bloque de botones de reproducción e iconos SVG |
 | `.led-btn`, `.btn-led` | Botones con LED (`EQ`, `PL`, `SHUFFLE`, `RPT`) |
 | `.eq-panel`, `.eq-vslider`, `.eq-vslider::-webkit-slider-thumb` | Ecualizador de 10 bandas y faders verticales |
-| `.url-pill`, `.url-pill-badge`, `.url-pill-submit`, `.filter-toggle-btn` | Cápsula de URL con globo y botón de filtro `J` |
+| `.url-pill`, `.url-pill-badge`, `.url-pill-submit` | Cápsula unificada de búsqueda/URL con globo y lupa (`🔍`) |
+| `.search-results-panel`, `.search-result-item`, `.search-badge-official`, `.search-result-dur`, `.search-add-btn`, `.search-backdrop` | Panel flotante de resultados de búsqueda, badge `OFFICIAL AUDIO`, duración, botón `+` y velo de fondo |
 | `.pl-tab`, `.pl-tab.active`, `.pl-tab-count` | Pestañas de playlists |
 | `.track-list`, `.track-item`, `.track-item.active`, `.track-name`, `.track-sub`, `.track-dur` | Filas de la lista de reproducción |
-| `.pl-bottom-btn`, `.pl-footer-time` | Botones `IMP / EXP / CLR` y contador inferior |
+| `.pl-bottom-btn`, `.pl-bottom-btn-danger`, `.pl-filter-btn`, `.pl-footer-time` | Botones inferiores `IMP / EXP / CLR`, contador de tiempo y botón de salto rápido `J` |
+| `.confirm-card`, `.shortcuts-card` | Popups de confirmación, avisos y ventana de atajos |
 | `.ctx-menu`, `.ctx-item` | Menú contextual propio (clic derecho) |
 | `.statusbar` | Barra de estado inferior |
 | `.mini-pill`, `.mini-lcd`, `.mini-play-btn`, `.mini-nav-btn`, `.mini-expand-btn` | Reproductor flotante Mini Walkman (`272×52`) |
@@ -194,6 +205,10 @@ Guárdala como `skins/mi-skin.css`:
   --btn-text: #f3ecff;
   --btn-hi: #554680;
   --btn-lo: #100c1c;
+  --danger-btn-bg: rgba(255, 85, 119, 0.16);
+  --danger-btn-text: #ff9eb2;
+  --danger-btn-hi: rgba(255, 85, 119, 0.36);
+  --danger-btn-lo: rgba(94, 20, 38, 0.72);
   --vol-track: linear-gradient(90deg, #3ef2ff 0%, #b366ff 60%, #ff4fd8 100%);
   --bal-track: linear-gradient(90deg, #3ef2ff 0%, #3d315c 50%, #3ef2ff 100%);
   --groove-color: rgba(255, 79, 216, 0.25);
@@ -210,6 +225,11 @@ Guárdala como `skins/mi-skin.css`:
   --tab-active-bg: #292040;
   --tab-border: #3d315c;
   --tab-active-accent: rgba(62, 242, 255, 0.7);
+  --search-glow-border: rgba(62, 242, 255, 0.55);
+  --search-glow-outer: rgba(62, 242, 255, 0.24);
+  --search-glow-inner: rgba(62, 242, 255, 0.12);
+  --search-shadow-drop: rgba(0, 0, 0, 0.7);
+  --search-scrim: rgba(8, 5, 16, 0.5);
   --ctrl-inset-hi: rgba(255, 255, 255, 0.14);
   --ctrl-inset-lo: rgba(0, 0, 0, 0.55);
   --ctrl-icon-fill: #d8ccff;
@@ -244,6 +264,6 @@ Requisitos obligatorios:
 1. Devuelve SOLO un bloque de código CSS listo para guardar como `skins/<nombre-en-kebab-case>.css` (solo a-z, 0-9, -, _).
 2. PROHIBIDO usar `@import`, `url(`, `javascript:`, `expression(`, `</style`, `behavior:` o `-moz-binding` (ni en comentarios).
 3. Tamaño máximo 64 KB. Cero imágenes externas o data-URI; usa degradados CSS, sombras y bordes para crear texturas y volumen.
-4. Define TODAS las variables de `:root` listadas en SKINS_GUIDE.md asegurando buen contraste legible en: LCD, playlist (normal y activa), botones, EQ, cápsula de URL, pestañas, menú contextual y modo Mini Walkman (`272x52`).
-5. Incluye detalles extra de personalidad en selectores clave (como `.seek-slider::-webkit-slider-thumb`, `.lcd-left`, `.ctrl-btn`, `.mini-pill` o `.track-item.active`) sin romper el layout ni las medidas de los contenedores.
+4. Define TODAS las variables de `:root` listadas en SKINS_GUIDE.md asegurando buen contraste legible en: LCD, playlist (normal y activa), botones (incluidos destructivos suaves), EQ, cápsula y panel de búsqueda (con borde luminoso y velo), pestañas, popups, menú contextual y modo Mini Walkman (`272x52`).
+5. Incluye detalles extra de personalidad en selectores clave (como `.seek-slider::-webkit-slider-thumb`, `.lcd-left`, `.ctrl-btn`, `.search-results-panel`, `.mini-pill` o `.track-item.active`) sin romper el layout ni las medidas de los contenedores.
 ```

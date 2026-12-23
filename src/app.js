@@ -3407,6 +3407,8 @@
       ["help.k_play", "help.d_play"],
       ["help.k_nav", "help.d_nav"],
       ["help.k_paste", "help.d_paste"],
+      ["help.k_search", "help.d_search"],
+      ["help.k_esc", "help.d_esc"],
       ["help.k_filter", "help.d_filter"],
       ["help.k_scale", "help.d_scale"],
       ["help.k_wheel", "help.d_wheel"],
