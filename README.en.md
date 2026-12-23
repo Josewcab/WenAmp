@@ -1,0 +1,153 @@
+> **Language:** [Español](README.md) | **English**
+
+# WenAmp
+
+A lightweight, minimalist desktop audio player inspired by **Winamp 2.x** with a **NewPipe** philosophy: play YouTube, SoundCloud, Bandcamp playlists and local audio files **with no ads, no accounts, and no telemetry**.
+
+Built with **Tauri v2 (Rust)** on the backend and **pure HTML / CSS / JavaScript** (zero frontend frameworks, zero CDNs) on the frontend.
+
+---
+
+## Key Features
+* **Classic retro aesthetics + swappable CSS Skins** (`skins/`): includes *Classic* (metallic bevel chassis, phosphor green LCD, sculpted golden seekbar), *Minimal Dark*, *Retro Amber*, and *Paper Light*. Drop any `.css` file into `skins/` and it appears automatically without restarting.
+* **Walkman-inspired Mini-Bar mode (`272 × 52 px`)**: compact always-on-top capsule that inherits the active skin, remembers its previous window position (or centers cleanly on screen), and includes Play/Pause, Prev/Next, animated mini-EQ, and scrolling LCD.
+* **Real technical display**: 3-mode clickable LCD clock (*elapsed* / *track remaining* / *playlist remaining*), scrolling marquee, `kbps`, `kHz`, `stereo`, and Canvas spectrum/waveform visualizer.
+* **10-band graphic equalizer (`70 Hz` – `16 kHz`)**: `PREAMP`, click-free `ON` bypass, `AUTO` soft anti-clipping limiter, live response curve, pixel-centered L/R balance, and 10 classic presets.
+* **Modern playlist workflow**: auto-play on `Ctrl+V` paste, cassette-style playlist tabs, native file picker (`⏏`) for offline local audio (`.mp3`, `.flac`, `.wav`, `.ogg`, `.m4a`, `.opus`, `.aac`), Pointer drag-and-drop reordering with 8-bit pixel dust effect, quick filter (`J` / `Ctrl+F`), shareable playlist Export/Import (`.wenamp.json`), custom skin-matched right-click menus, and Windows Media Session support.
+* **Automatic multi-language UI**: detects the OS language automatically (`es`, `en`, `pt`, `fr`, `de`, `it`) with manual override via right-click menu.
+* **Strict privacy & confinement**: governed by [`.gemini/GEMINI.md`](.gemini/GEMINI.md) (no browser cookies, no telemetry, loopback-only `127.0.0.1` audio proxy with per-session token and anti-SSRF DNS checks).
+
+---
+
+## Usage & Building
+
+### Development Prerequisites
+* **Node.js** (v20+) and **Rust / Cargo**
+* **`yt-dlp`** (recommended: unzip `yt-dlp_win.zip` into `bin/yt-dlp/yt-dlp.exe`; otherwise falls back to `yt-dlp` on system `PATH`)
+
+### Commands
+```powershell
+# Development with hot reload
+npm run dev
+
+# Build self-contained portable package in dist/WenAmp/WenAmp.exe
+npm run build:portable
+
+# Build Windows NSIS installer
+npm run build
+
+# Run Rust backend security tests
+cd src-tauri; cargo test
+```
+
+> `npm run build:portable` updates `dist/WenAmp/WenAmp.exe` and `dist/WenAmp/skins/` **without deleting** your playlists (`dist/WenAmp/data/`), local audio (`dist/WenAmp/media/`), or the already Windows-Defender-scanned `dist/WenAmp/bin/yt-dlp/`.
+
+### Creating or Adding Custom Skins (Human or AI)
+Drop any valid `.css` file into `skins/` (next to `WenAmp.exe` in installed or portable mode) and open the skin selector — it appears live with **no restart required**.
+
+See the complete human + AI skin specification in [`SKINS_GUIDE.en.md`](SKINS_GUIDE.en.md) (Spanish: [`SKINS_GUIDE.md`](SKINS_GUIDE.md)), including all CSS variables, DOM selectors, strict security rules, starter template, and ready-to-use AI prompt.
+
+---
+
+## Updating WenAmp and Its Libraries
+
+WenAmp is decoupled so you can keep up with YouTube changes **without recompiling the executable**.
+
+### 1. Updating `yt-dlp` (whenever YouTube changes extraction)
+All YouTube / portal extraction logic lives outside `WenAmp.exe`, inside `bin/yt-dlp/`. **No Rust rebuild is needed.**
+
+* **Quick self-update:**
+  ```powershell
+  # Portable build:
+  .\dist\WenAmp\bin\yt-dlp\yt-dlp.exe -U
+
+  # Development folder:
+  .\bin\yt-dlp\yt-dlp.exe -U
+  ```
+* **Manual replacement:**
+  1. Download `yt-dlp_win.zip` from official releases: `https://github.com/yt-dlp/yt-dlp/releases`
+  2. Close `WenAmp.exe`.
+  3. Replace the contents of `dist\WenAmp\bin\yt-dlp\` (keeping `yt-dlp.exe` next to `_internal\`).
+  4. Reopen `WenAmp.exe`. Your playlists in `data\playlists.json` stay untouched.
+
+### 2. Updating Rust & Tauri Dependencies (periodic maintenance)
+Rust crates (`tauri`, `axum`, `reqwest`, `tokio`, `serde`, `url`) are independent of YouTube changes; update them periodically for security patches:
+
+```powershell
+cd src-tauri
+cargo update
+cargo test
+cd ..
+npm update
+npm audit
+npm run build:portable
+```
+
+---
+
+## Audio Loading & Playback Architecture (Reference for Future Extractors)
+
+If `yt-dlp` ever needs to be swapped for another extractor or native library, the pipeline is decoupled into **4 independent stages**:
+
+```text
+[User URL]
+      │
+      ▼
+1. Playlist listing (lib.rs)
+   ├─ Public YouTube playlists (PL/OLAK/UU/FL) ──► youtube.rs (/youtubei/v1/browse, ~250 ms)
+   └─ Other URLs / single videos / fallback ─────► ytdlp.rs (--flat-playlist --dump-single-json)
+      │
+      ▼
+2. Audio candidate extraction (ytdlp.rs -> Vec<ResolvedAudio>)
+   └─ Runs yt-dlp without a shell (--ignore-config --force-ipv4 --js-runtimes node -- <url>)
+      and extracts direct HTTPS audio formats ordered by priority.
+      │
+      ▼
+3. Anti-SSRF validation + Start/Tail probing (lib.rs + proxy.rs)
+   ├─ Validates https:// scheme + DNS against private/loopback IPs (security.rs).
+   ├─ Probes bytes=0-1 and bytes=(total-2)-(total-1) (probe_stream_full) to reject
+   │  streams YouTube cuts off with HTTP 403 past the first 1 MB.
+   └─ Retries up to 2 times (300 ms backoff) on explicit user clicks (0 on prefetch).
+      │
+      ▼
+4. Loopback 127.0.0.1 Proxy + Web Audio API Graph (proxy.rs -> src/app.js)
+   ├─ Axum proxy bound strictly to 127.0.0.1:<port> with random per-session token:
+   │  • GET /stream/<token>/<id> (remote)
+   │  • GET /local/<token>/<file> (confined to media/)
+   ├─ Bounds Range requests to 1 MB chunks for googlevideo.com (prevents 403 & throttling)
+   │  over forced IPv4 (matching yt-dlp --force-ipv4) with strict CORS headers.
+   └─ <audio crossorigin="anonymous"> feeds Web Audio API (32-bit float):
+      Source -> Preamp (Gain) -> 10x EQ (BiquadFilter) -> Limiter (DynamicsCompressor)
+      -> Balance (StereoPanner) -> Analyser (Visualizer) -> Output
+```
+
+### Swapping `yt-dlp` for Another Extractor
+`proxy.rs`, `security.rs`, `storage.rs`, and the entire frontend (`src/`) **do not depend on `yt-dlp`**. Any new provider only needs to return `ResolvedAudio` from `src-tauri/src/ytdlp.rs`:
+
+```rust
+pub struct ResolvedAudio {
+    pub format_id: String,              // Format ID (e.g. "140", "251")
+    pub client_tag: String,             // Client/source label for perf logs
+    pub stream_url: Url,                // Direct HTTPS audio stream URL
+    pub headers: Vec<(String, String)>, // Safe required headers (User-Agent, etc.)
+    pub content_type: String,           // WebView2-playable MIME (audio/mp4, audio/webm, audio/mpeg...)
+    pub bitrate: Option<u32>,           // Bitrate in kbps for the LCD display
+    pub title: String,
+    pub artist: String,
+    pub duration: Option<f64>,
+}
+```
+
+### Critical Technical Invariants to Preserve
+1. **Matching IP stack (IPv4/IPv6)**: YouTube binds `googlevideo.com` stream URLs to the IP address used during extraction. Extractor and proxy (`reqwest`) must always use the same IP family (currently both force **IPv4**).
+2. **Bounded `Range` chunks (`Range: bytes=N-M`)**: open-ended ranges (`bytes=0-`) trigger `403` or throttling on some nodes; `proxy.rs` bounds them to 1 MB chunks clamped to `total_len`.
+3. **Start & tail probing (`probe_stream_full`)**: checking only `bytes=0-1` is not enough because some YouTube clients serve the first 1 MB and fail with `403` afterward. Probing the last 2 bytes ensures full-length playback.
+4. **On-demand resolution + short cache**: direct URLs expire after a few hours; `app.js` caches them for 20 minutes, prefetches only the next track after 1.5 s of stable playback, and evicts entries on error.
+5. **Performance diagnostics**: extraction, `start`/`tail` probes, proxy TTFB, and UI timings are logged to `data/perf.log` (auto-rotated at 512 KB).
+
+---
+
+## License & Disclaimer
+
+* **License:** released under the [MIT License](LICENSE) (`Copyright (c) 2026 AmaruDev`).
+* **Disclaimer:** WenAmp is an independent open-source project inspired by classic late-1990s/2000s desktop audio players. **It is not affiliated with, endorsed by, or associated with Winamp / Llama Group, YouTube / Google, or Sony.** All visual assets, icons, and source code are original.

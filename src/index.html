@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WenAmp</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <style id="skin-style"></style>
+  </head>
+  <body>
+    <div id="app" class="player-shell">
+      <!-- Top Winamp Main Module -->
+      <section class="main-module">
+        <!-- Frameless Titlebar -->
+        <header class="titlebar" data-tauri-drag-region>
+          <div class="titlebar-left">
+            <span id="status-led" class="led" data-i18n-title="tip.status" title="Estado"></span>
+            <select id="skin-select" class="skin-select" data-i18n-title="tip.skin" data-i18n-aria="aria.skin" title="Cambiar skin" aria-label="Skin"></select>
+          </div>
+
+          <div class="titlebar-center" data-tauri-drag-region>
+            <span class="groove" data-tauri-drag-region></span>
+            <span class="brand-name" data-tauri-drag-region>WENAMP</span>
+            <span class="groove" data-tauri-drag-region></span>
+          </div>
+
+          <div class="titlebar-actions">
+            <button id="btn-pin" class="win-btn" data-i18n-title="tip.pin" title="Siempre encima">PIN</button>
+            <button id="btn-mini" class="win-btn" data-i18n-title="tip.mini" title="Modo Mini-Barra compacta">_</button>
+            <button id="btn-min" class="win-btn" data-i18n-title="tip.min" title="Minimizar">&minus;</button>
+            <button id="btn-close" class="win-btn win-btn-close" data-i18n-title="tip.close" title="Cerrar">&times;</button>
+          </div>
+        </header>
+
+        <!-- Main Deck -->
+        <div class="deck">
+          <!-- Classic 2-Column Winamp LCD + Sliders -->
+          <div class="lcd-grid">
+            <!-- Left Sunken Display: Clock + Spectrum -->
+            <div class="lcd-left">
+              <div class="lcd-clock-row">
+                <div class="lcd-state-col">
+                  <span id="play-glyph" class="play-glyph" aria-hidden="true">&#9632;</span>
+                  <span id="time-mode-tag" class="time-mode-tag" aria-hidden="true"></span>
+                </div>
+                <span id="time-elapsed" class="lcd-time" data-i18n-title="tip.clock" title="Clic para cambiar modo de reloj (Transcurrido / Restante pista / Restante playlist)">00:00</span>
+              </div>
+              <canvas id="visualizer" width="144" height="34" data-i18n-title="tip.vis" title="Clic para cambiar visualizador (Barras / Onda / Off)"></canvas>
+            </div>
+
+            <!-- Right Stack: Marquee, kbps/kHz/stereo, Volume/Balance + EQ/PL -->
+            <div class="lcd-right">
+              <div id="marquee-box" class="marquee-box" data-i18n-title="tip.current_track" title="Pista actual">
+                <span id="track-title" class="marquee-text">WENAMP — PEGA UNA URL O ABRE AUDIO LOCAL</span>
+              </div>
+
+              <div class="tech-row">
+                <div class="tech-badges">
+                  <span id="spec-kbps" class="spec-box">--</span>
+                  <span class="spec-unit">kbps</span>
+                  <span id="spec-khz" class="spec-box">44</span>
+                  <span class="spec-unit">kHz</span>
+                </div>
+                <div class="tech-channels">
+                  <span id="ch-mono" class="ch-tag">mono</span>
+                  <span id="ch-stereo" class="ch-tag">stereo</span>
+                </div>
+              </div>
+
+              <div class="mix-row">
+                <div class="vol-group" data-i18n-title="tip.volume" title="Volumen">
+                  <button id="btn-mute" class="mute-btn" data-i18n-title="tip.mute" title="Silenciar">VOL</button>
+                  <input id="vol-slider" class="slider vol-slider" type="range" min="0" max="100" value="85" data-i18n-aria="aria.volume" aria-label="Volumen" />
+                </div>
+                <div id="bal-group" class="bal-group" data-i18n-title="tip.balance" title="Balance L/R (doble clic para centrar)">
+                  <div class="bal-visual" aria-hidden="true">
+                    <div class="bal-track"></div>
+                    <div class="bal-thumb"></div>
+                  </div>
+                  <input id="bal-slider" class="slider bal-slider" type="range" min="-100" max="100" value="0" data-i18n-aria="aria.balance" aria-label="Balance" />
+                </div>
+                <div class="deck-toggles">
+                  <button id="btn-eq" class="led-btn" data-i18n-title="tip.eq" title="Mostrar/ocultar ecualizador"><span class="btn-led"></span>EQ</button>
+                  <button id="btn-pl" class="led-btn active" data-i18n-title="tip.pl" title="Mostrar/ocultar playlist"><span class="btn-led"></span>PL</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Full-width Seekbar -->
+          <div class="seek-row">
+            <input id="seek-slider" class="slider seek-slider" type="range" min="0" max="1000" value="0" data-i18n-aria="aria.progress" aria-label="Progreso" />
+          </div>
+
+          <!-- Classic Transport Controls -->
+          <div class="transport-row">
+            <div class="transport-btns">
+              <div class="transport-cluster">
+                <button id="btn-prev" class="ctrl-btn" type="button" data-i18n-title="tip.prev" data-i18n-aria="aria.prev" title="Anterior (Ctrl+Izq)" aria-label="Anterior">
+                  <svg class="ctrl-icon" viewBox="0 0 16 14" aria-hidden="true">
+                    <rect x="2.2" y="2.2" width="2.4" height="9.6" />
+                    <polygon points="13.2,2.2 5.8,7 13.2,11.8" />
+                  </svg>
+                </button>
+                <button id="btn-play" class="ctrl-btn" type="button" data-i18n-title="tip.play" data-i18n-aria="aria.play" title="Reproducir (Espacio)" aria-label="Reproducir">
+                  <svg class="ctrl-icon" viewBox="0 0 16 14" aria-hidden="true">
+                    <polygon points="4.2,1.8 13.2,7 4.2,12.2" />
+                  </svg>
+                </button>
+                <button id="btn-pause" class="ctrl-btn" type="button" data-i18n-title="tip.pause" data-i18n-aria="aria.pause" title="Pausar" aria-label="Pausar">
+                  <svg class="ctrl-icon" viewBox="0 0 16 14" aria-hidden="true">
+                    <rect x="3.4" y="2.2" width="3.2" height="9.6" />
+                    <rect x="9.4" y="2.2" width="3.2" height="9.6" />
+                  </svg>
+                </button>
+                <button id="btn-stop" class="ctrl-btn" type="button" data-i18n-title="tip.stop" data-i18n-aria="aria.stop" title="Detener" aria-label="Detener">
+                  <svg class="ctrl-icon" viewBox="0 0 16 14" aria-hidden="true">
+                    <rect x="3.5" y="2.2" width="9" height="9.6" />
+                  </svg>
+                </button>
+                <button id="btn-next" class="ctrl-btn" type="button" data-i18n-title="tip.next" data-i18n-aria="aria.next" title="Siguiente (Ctrl+Der)" aria-label="Siguiente">
+                  <svg class="ctrl-icon" viewBox="0 0 16 14" aria-hidden="true">
+                    <polygon points="2.8,2.2 10.2,7 2.8,11.8" />
+                    <rect x="11.4" y="2.2" width="2.4" height="9.6" />
+                  </svg>
+                </button>
+              </div>
+              <div class="transport-eject-wrap">
+                <button id="btn-load-local" class="ctrl-btn ctrl-btn-eject" type="button" data-i18n-title="tip.eject" data-i18n-aria="aria.eject" title="Abrir archivos de audio locales (MP3, FLAC, WAV, OGG, M4A...)" aria-label="Abrir archivos de audio locales">
+                  <svg class="ctrl-icon" viewBox="0 0 16 14" aria-hidden="true">
+                    <polygon points="8,1.8 13.4,7.8 2.6,7.8" />
+                    <rect x="2.6" y="9.8" width="10.8" height="2.4" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="transport-modes">
+              <button id="btn-shuffle" class="led-btn led-btn-wide" data-i18n-title="tip.shuffle" title="Aleatorio"><span class="btn-led"></span>SHUFFLE</button>
+              <button id="btn-repeat" class="led-btn led-btn-wide" data-i18n-title="tip.repeat" title="Repetir"><span class="btn-led"></span><span id="repeat-label">RPT</span></button>
+              <button id="btn-brand-help" class="brand-mark-btn" type="button" data-i18n-title="tip.brand" data-i18n-aria="tip.brand" title="WenAmp — Atajos de teclado">
+                <img class="brand-mark" src="./wenamp-logo.png" alt="WenAmp" draggable="false" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Winamp 10-Band Equalizer Module -->
+      <section id="eq-panel" class="eq-module hidden" data-i18n-aria="aria.eq_panel" aria-label="Ecualizador gráfico de 10 bandas">
+        <div class="eq-titlebar">
+          <span class="groove"></span>
+          <span class="playlist-brand">WENAMP EQUALIZER</span>
+          <span class="groove"></span>
+          <button id="btn-eq-close" class="win-btn eq-close-btn" type="button" data-i18n-title="tip.eq_close" title="Ocultar ecualizador">&times;</button>
+        </div>
+
+        <div class="eq-body">
+          <div class="eq-top-row">
+            <div class="eq-switches">
+              <button id="btn-eq-on" class="led-btn active" type="button" data-i18n-title="tip.eq_on" title="Activar / desactivar ecualizador (bypass)">
+                <span class="btn-led"></span>ON
+              </button>
+              <button id="btn-eq-auto" class="led-btn active" type="button" data-i18n-title="tip.eq_auto" title="Limitador suave anti-distorsión (evita clipping)">
+                <span class="btn-led"></span>AUTO
+              </button>
+            </div>
+
+            <div class="eq-curve-box" data-i18n-title="tip.eq_curve" title="Curva de ecualización en tiempo real">
+              <canvas id="eq-curve" width="146" height="32"></canvas>
+            </div>
+
+            <div class="eq-presets-wrap">
+              <select id="eq-preset-select" class="eq-preset-select" data-i18n-aria="aria.eq_presets" data-i18n-title="tip.eq_presets" aria-label="Presets de ecualizador" title="Presets de ecualizador"></select>
+              <button id="btn-eq-reset" class="mini-btn" type="button" data-i18n-title="tip.eq_reset" title="Restablecer a 0 dB">0dB</button>
+            </div>
+          </div>
+
+          <div class="eq-faders-grid">
+            <div class="eq-preamp-col">
+              <div class="eq-fader-slot">
+                <input id="eq-preamp-slider" class="eq-vslider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="Preamp" title="Preamp: 0 dB (doble clic para reset)" />
+              </div>
+              <span class="eq-band-lbl">PREAMP</span>
+            </div>
+
+            <div class="eq-scale-col" aria-hidden="true">
+              <span>+12 dB</span>
+              <span>+0 dB</span>
+              <span>-12 dB</span>
+            </div>
+
+            <div id="eq-bands" class="eq-bands-10"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom Winamp Playlist Module -->
+      <section id="playlist-section" class="playlist-section">
+        <div class="playlist-titlebar">
+          <span class="groove"></span>
+          <span class="playlist-brand">WENAMP PLAYLIST</span>
+          <span class="groove"></span>
+        </div>
+
+        <!-- Modern URL Capsule (Skin-adaptive Pill + Internet Globe) + Quick Filter -->
+        <form id="url-form" class="url-bar">
+          <div id="url-pill" class="url-pill">
+            <span class="url-pill-badge" aria-hidden="true" data-i18n-title="tip.url_globe" title="Enlace web (YouTube / audio)">
+              <svg class="url-globe-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <ellipse cx="12" cy="12" rx="4.2" ry="9"></ellipse>
+                <line x1="3.4" y1="9" x2="20.6" y2="9"></line>
+                <line x1="3.4" y1="15" x2="20.6" y2="15"></line>
+              </svg>
+            </span>
+            <input
+              id="url-input"
+              class="url-input"
+              type="url"
+              data-i18n-placeholder="ph.url"
+              placeholder="Pega un enlace de YouTube o playlist..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="btn-add-url" class="url-pill-submit" type="submit" data-i18n-title="tip.add_url" title="Añadir URL">+</button>
+          </div>
+          <button id="btn-filter-toggle" class="filter-toggle-btn" type="button" data-i18n-title="tip.filter" title="Filtrar playlist (tecla J)">
+            <svg class="filter-icon-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="5"></circle>
+              <line x1="12.4" y1="12.4" x2="16.5" y2="16.5"></line>
+            </svg>
+            <span>J</span>
+          </button>
+        </form>
+
+        <!-- Quick Jump-to-File Filter Bar -->
+        <div id="filter-bar" class="filter-bar hidden">
+          <input
+            id="filter-input"
+            class="filter-input"
+            type="text"
+            data-i18n-placeholder="ph.filter"
+            placeholder="Filtrar pista en esta playlist... (Esc para cerrar)"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="btn-filter-clear" class="mini-btn" type="button" data-i18n-title="tip.filter_close" title="Cerrar filtro">&times;</button>
+        </div>
+
+        <!-- Playlist Tabs Strip (Retro Cassette Tabs) -->
+        <div class="playlist-tabs-bar">
+          <div id="playlist-tabs" class="playlist-tabs" role="tablist" aria-label="Playlists"></div>
+          <button id="btn-new-pl" class="pl-tab-add" type="button" data-i18n-title="tip.new_pl" title="Nueva playlist">+</button>
+          <div class="pl-tab-actions">
+            <button id="btn-rename-pl" class="pl-action-icon" type="button" data-i18n-title="tip.rename_pl" title="Renombrar playlist actual (o doble clic en la pestaña)">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M11.2 2.3l2.5 2.5L5.2 13.3H2.7v-2.5l8.5-8.5z"></path>
+              </svg>
+            </button>
+            <button id="btn-del-pl" class="pl-action-icon pl-action-danger" type="button" data-i18n-title="tip.del_pl" title="Borrar playlist actual">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 4.5h10M6 4.5V3h4v1.5M5 4.5l.6 8.2h4.8l.6-8.2"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <input id="import-file-input" type="file" accept=".json,.wenamp.json,.buenamp.json,application/json" class="hidden-file-input" aria-hidden="true" />
+        <input id="local-audio-input" type="file" accept=".mp3,.flac,.wav,.ogg,.m4a,.opus,.aac,audio/*" multiple class="hidden-file-input" aria-hidden="true" />
+
+        <!-- Draggable Track List -->
+        <ul id="track-list" class="track-list" role="listbox" data-i18n-aria="aria.track_list" aria-label="Lista de reproducción"></ul>
+
+        <!-- Winamp Classic Bottom Bar: IMP / EXP / CLR + Time Readout -->
+        <div class="playlist-footer">
+          <div class="playlist-footer-btns">
+            <button id="btn-import-pl" class="pl-bottom-btn" type="button" data-i18n-title="tip.import_pl" title="Importar playlist (.wenamp.json)">IMP</button>
+            <button id="btn-export-pl" class="pl-bottom-btn" type="button" data-i18n-title="tip.export_pl" title="Exportar playlist actual para compartir">EXP</button>
+            <button id="btn-clear-pl" class="pl-bottom-btn pl-bottom-btn-danger" type="button" data-i18n-title="tip.clear_pl" title="Vaciar cola">CLR</button>
+          </div>
+          <span id="playlist-time-summary" class="pl-footer-time">00:00 / 00:00</span>
+        </div>
+      </section>
+
+      <!-- Footer Status -->
+      <footer class="statusbar">
+        <div class="status-left">
+          <span id="status-spinner" class="spinner hidden" aria-hidden="true"></span>
+          <span id="status-text" class="status-text" data-i18n="status.starting">Iniciando...</span>
+        </div>
+        <span id="engine-badge" class="engine-badge">yt-dlp</span>
+      </footer>
+    </div>
+
+    <!-- Ultra-Compact Mini-Pill Player (Sony Walkman stick / in-line remote inspired: 272x52 px) -->
+    <div id="mini-player" class="mini-pill hidden">
+      <button id="mini-btn-play" class="mini-round-btn mini-play-btn" type="button" data-i18n-title="tip.mini_play" title="Reproducir / Pausar">
+        <span id="mini-play-icon" class="mini-play-icon">&#9654;</span>
+      </button>
+
+      <div id="mini-lcd" class="mini-lcd" data-i18n-title="tip.mini_lcd" title="Arrastra para mover · Doble clic para restaurar">
+        <canvas id="mini-visualizer" width="22" height="26" aria-hidden="true"></canvas>
+        <div class="mini-lcd-info">
+          <div id="mini-title-wrap" class="mini-title-wrap">
+            <span id="mini-track-title" class="mini-track-title">WenAmp</span>
+          </div>
+          <div id="mini-time" class="mini-time" data-i18n-title="tip.mini_time" title="Clic para cambiar modo de reloj">00:00 / 00:00</div>
+        </div>
+      </div>
+
+      <div class="mini-nav-btns">
+        <button id="mini-btn-prev" class="mini-round-btn mini-nav-btn" type="button" data-i18n-title="tip.mini_prev" title="Reiniciar / Anterior">&#9664;&#9664;</button>
+        <button id="mini-btn-next" class="mini-round-btn mini-nav-btn" type="button" data-i18n-title="tip.mini_next" title="Siguiente">&#9654;&#9654;</button>
+      </div>
+
+      <button id="mini-btn-expand" class="mini-expand-btn" type="button" data-i18n-title="tip.mini_expand" title="Volver a la versión completa">
+        <svg class="mini-expand-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 11L11 5" />
+          <path d="M6.2 5H11V9.8" />
+        </svg>
+      </button>
+    </div>
+
+    <div id="drag-ghost" class="drag-ghost hidden" aria-hidden="true">
+      <span class="drag-ghost-grip">&#8942;&#8942;</span>
+      <span id="drag-ghost-title" class="drag-ghost-title"></span>
+      <span id="drag-ghost-dur" class="drag-ghost-dur"></span>
+    </div>
+    <div id="confirm-modal" class="confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-hidden="true">
+      <div class="confirm-card">
+        <div class="confirm-header">
+          <span class="confirm-dot" aria-hidden="true"></span>
+          <span id="confirm-title" class="confirm-title"></span>
+        </div>
+        <p id="confirm-message" class="confirm-message"></p>
+        <div class="confirm-actions">
+          <button id="confirm-cancel" class="confirm-btn" type="button"></button>
+          <button id="confirm-ok" class="confirm-btn confirm-btn-danger" type="button"></button>
+        </div>
+      </div>
+    </div>
+    <div id="shortcuts-modal" class="confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" aria-hidden="true">
+      <div class="confirm-card shortcuts-card">
+        <div class="confirm-header shortcuts-header">
+          <div class="shortcuts-header-left">
+            <img class="shortcuts-logo" src="./wenamp-logo.png" alt="" aria-hidden="true" draggable="false" />
+            <span id="shortcuts-title" class="confirm-title"></span>
+          </div>
+          <button id="shortcuts-x" class="win-btn shortcuts-x-btn" type="button" data-i18n-title="tip.close" title="Cerrar">&times;</button>
+        </div>
+        <div id="shortcuts-list" class="shortcuts-list"></div>
+        <div class="shortcuts-footer">
+          <span id="shortcuts-tagline" class="shortcuts-tagline"></span>
+          <button id="shortcuts-close" class="confirm-btn" type="button"></button>
+        </div>
+      </div>
+    </div>
+    <div id="ctx-menu" class="ctx-menu hidden" role="menu" aria-hidden="true"></div>
+    <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
+
+    <audio id="audio-el" crossorigin="anonymous" preload="auto"></audio>
+    <script src="./i18n.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

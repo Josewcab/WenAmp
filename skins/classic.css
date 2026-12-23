@@ -1,0 +1,142 @@
+/* WenAmp Skin: Classic (Metallic Blue/Grey Bevel + Phosphor Green LCD) */
+:root {
+  --bg: #171c2b;
+  --chassis: linear-gradient(180deg, #2d354c 0%, #1f2538 55%, #191e2e 100%);
+  --chassis-hi: #556387;
+  --chassis-lo: #0c0f18;
+  --surface: #252c40;
+  --surface-elev: #2f3850;
+  --lcd-bg: #000000;
+  --pl-bg: #000000;
+  --border: #404b69;
+  --text: #e6ecf8;
+  --text-muted: #98a4c2;
+  --lcd-text: #2eff57;
+  --pl-text: #2ae850;
+  --pl-active-bg: #0f2a78;
+  --pl-active-text: #ffffff;
+  --accent: #2eff57;
+  --accent-dim: rgba(46, 255, 87, 0.16);
+  --danger: #f05454;
+  --warn: #f5b935;
+  --vis-bar: #28e04e;
+  --vis-bar-mid: #f5cf35;
+  --vis-bar-top: #f04b3c;
+  --vis-peak: #e8ffe8;
+  --btn-bg: linear-gradient(180deg, #dce3ef 0%, #aeb9ce 100%);
+  --btn-text: #161d2e;
+  --btn-hi: #f4f7fc;
+  --btn-lo: #505b73;
+  --danger-btn-bg: linear-gradient(180deg, #ebd2d6 0%, #c99ca4 100%);
+  --danger-btn-text: #591620;
+  --danger-btn-hi: #faeaec;
+  --danger-btn-lo: #6e444b;
+  --vol-track: linear-gradient(90deg, #26c93e 0%, #e5b82e 58%, #de4028 100%);
+  --bal-track: linear-gradient(90deg, #26c93e 0%, #3d4863 50%, #26c93e 100%);
+  --groove-color: rgba(210, 224, 255, 0.28);
+  --mini-shell-bg: linear-gradient(180deg, #3b425c 0%, #24283b 50%, #191c2b 100%);
+  --mini-btn-bg: radial-gradient(circle at 32% 28%, #343b54, #141724);
+  --mini-nav-color: #f3e4a8;
+  --url-pill-bg: linear-gradient(180deg, #171d2f 0%, #222a42 100%);
+  --url-pill-border: #515f87;
+  --url-badge-bg: linear-gradient(180deg, #dce3ef 0%, #aeb9ce 100%);
+  --url-badge-fg: #182035;
+  --url-submit-bg: linear-gradient(180deg, #dce3ef 0%, #aeb9ce 100%);
+  --url-submit-fg: #161d2e;
+  --tab-bg: linear-gradient(180deg, #1d2336 0%, #141826 100%);
+  --tab-active-bg: linear-gradient(180deg, #34405e 0%, #232b42 100%);
+  --tab-border: #445175;
+  --tab-active-accent: rgba(102, 212, 138, 0.68);
+  --ctrl-inset-hi: rgba(255, 255, 255, 0.78);
+  --ctrl-inset-lo: rgba(46, 56, 80, 0.55);
+  --ctrl-icon-fill: #98a6be;
+  --ctrl-icon-stroke: #2c3854;
+  --ctrl-icon-shine: rgba(255, 255, 255, 0.88);
+  --ctrl-active-fill: #27c847;
+  --ctrl-active-stroke: #144d20;
+  --radius: 2px;
+}
+
+.main-module,
+.deck,
+.eq-module,
+.playlist-section {
+  background: var(--chassis);
+}
+
+.ctrl-btn,
+.led-btn,
+.win-btn,
+.mini-btn,
+.pl-bottom-btn,
+.filter-toggle-btn,
+.eq-preset-select {
+  background: var(--btn-bg);
+  color: var(--btn-text);
+}
+
+.pl-bottom-btn-danger,
+.confirm-btn-danger {
+  background: var(--danger-btn-bg);
+  color: var(--danger-btn-text);
+}
+
+.mini-pill {
+  border-color: #5b658a;
+  border-right-color: #10121d;
+  border-bottom-color: #10121d;
+}
+
+.eq-vslider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #e5ebf5 0%, #9faac0 100%);
+  border-top-color: #ffffff;
+  border-left-color: #ffffff;
+  border-right-color: #3f485c;
+  border-bottom-color: #3f485c;
+}
+
+.seek-slider::-webkit-slider-runnable-track {
+  height: 11px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, #0d101a 0%, #1b2134 100%);
+  border: 1px solid #4f5c7d;
+  border-top-color: #090b12;
+  border-left-color: #090b12;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.seek-slider::-webkit-slider-thumb {
+  width: 34px;
+  height: 11px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: linear-gradient(
+    180deg,
+    #fff4c2 0%,
+    #e2c574 22%,
+    #7a5b1e 34%,
+    #9c7a30 50%,
+    #f6e39d 66%,
+    #d4b056 84%,
+    #8c6a23 100%
+  );
+  border: 1px solid #4a3610;
+  border-top-color: #fff9d6;
+  border-left-color: #f7e6a3;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 250, 214, 0.85),
+    inset -1px -1px 0 rgba(92, 67, 20, 0.9),
+    0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.seek-slider::-webkit-slider-thumb:hover {
+  filter: brightness(1.12);
+}
+
+.track-sub {
+  color: #198c32;
+}
+
+.track-item.active .track-sub {
+  color: #c2d4ff;
+}

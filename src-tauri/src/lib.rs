@@ -1,0 +1,558 @@
+mod perflog;
+mod proxy;
+mod security;
+mod storage;
+mod youtube;
+mod ytdlp;
+
+use perflog::PerfLogger;
+use proxy::{ProxyState, RegisteredStream};
+use security::safe_resolve_inside;
+use serde::{Deserialize, Serialize};
+use std::time::Instant;
+use storage::{ProjectDirs, SavedState, SkinInfo, DEFAULT_UI_SCALE};
+use tauri::{LogicalSize, Manager, PhysicalPosition, State};
+use ytdlp::{ResolvedAudio, TrackItem};
+
+struct AppState {
+    dirs: ProjectDirs,
+    proxy: ProxyState,
+    perf: PerfLogger,
+}
+
+#[derive(Debug, Serialize)]
+struct PreparedTrack {
+    stream_url: String,
+    title: String,
+    artist: String,
+    duration: Option<f64>,
+    bitrate: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+struct PlaylistResponse {
+    playlist_title: String,
+    tracks: Vec<TrackItem>,
+    pre_resolved: Option<PreparedTrack>,
+}
+
+async fn pick_and_register_working(
+    state: &AppState,
+    candidates: Vec<ResolvedAudio>,
+) -> Result<(ResolvedAudio, String), String> {
+    if candidates.is_empty() {
+        return Err("No hay formatos reproducibles disponibles.".to_string());
+    }
+
+    let t0 = Instant::now();
+    let mut trace = Vec::new();
+    let mut chosen: Option<(ResolvedAudio, Option<u64>)> = None;
+    let mut tv_probed = 0usize;
+
+    for cand in candidates {
+        // Avoid wasting 400-700 ms probing 5 duplicate TVHTML5 formats when the first already failed
+        if cand.client_tag.eq_ignore_ascii_case("TVHTML5") {
+            if tv_probed >= 1 {
+                continue;
+            }
+            tv_probed += 1;
+        }
+
+        let probe = state
+            .proxy
+            .probe_stream_full(&cand.stream_url, &cand.headers)
+            .await;
+        match probe {
+            Ok((code, total_len, "ok")) if code == 200 || code == 206 => {
+                trace.push(format!("{}:{}:{}", cand.format_id, cand.client_tag, code));
+                chosen = Some((cand, total_len));
+                break;
+            }
+            Ok((code, _, phase)) => {
+                trace.push(format!(
+                    "{}:{}:{}:{}",
+                    cand.format_id, cand.client_tag, phase, code
+                ));
+            }
+            Err(e) => {
+                trace.push(format!("{}:{}:err({})", cand.format_id, cand.client_tag, e));
+            }
+        }
+    }
+
+    state.perf.log(
+        "probe.formats",
+        &format!(
+            "ok={} elapsed_ms={} trace=[{}]",
+            chosen.is_some(),
+            t0.elapsed().as_millis(),
+            trace.join(",")
+        ),
+    );
+
+    let (winner, total_len) = chosen.ok_or_else(|| {
+        format!(
+            "Ningún formato respondió 200/206 (traza: {}).",
+            trace.join(", ")
+        )
+    })?;
+
+    let stream_url = state
+        .proxy
+        .register_stream(RegisteredStream {
+            url: winner.stream_url.clone(),
+            headers: winner.headers.clone(),
+            content_type: winner.content_type.clone(),
+            total_len,
+        })
+        .await;
+
+    Ok((winner, stream_url))
+}
+
+#[tauri::command]
+async fn check_ytdlp(state: State<'_, AppState>) -> Result<String, String> {
+    ytdlp::check_ytdlp_version(state.dirs.ytdlp_bin.as_deref(), &state.perf).await
+}
+
+#[tauri::command]
+fn log_perf_event(state: State<'_, AppState>, stage: String, detail: String) {
+    let safe_stage: String = stage
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .take(48)
+        .collect();
+    state.perf.log(&safe_stage, &detail);
+}
+
+#[tauri::command]
+async fn resolve_playlist(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<PlaylistResponse, String> {
+    // Fast public playlist listing for YouTube PL/OLAK/UU/FL playlists (~250 ms)
+    if let Some(extracted) = youtube::fast_browse_playlist(&url, &state.proxy, &state.perf).await {
+        return Ok(PlaylistResponse {
+            playlist_title: extracted.playlist_title,
+            tracks: extracted.tracks,
+            pre_resolved: None,
+        });
+    }
+
+    // Standard extraction via yt-dlp (reuses pre-resolved stream for single videos)
+    let extracted =
+        ytdlp::resolve_playlist(&url, state.dirs.ytdlp_bin.as_deref(), &state.perf).await?;
+    let pre_resolved = if !extracted.pre_resolved_candidates.is_empty() {
+        match pick_and_register_working(&state, extracted.pre_resolved_candidates).await {
+            Ok((winner, stream_url)) => Some(PreparedTrack {
+                stream_url,
+                title: winner.title,
+                artist: winner.artist,
+                duration: winner.duration,
+                bitrate: winner.bitrate,
+            }),
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
+
+    Ok(PlaylistResponse {
+        playlist_title: extracted.playlist_title,
+        tracks: extracted.tracks,
+        pre_resolved,
+    })
+}
+
+#[tauri::command]
+async fn prepare_track(
+    state: State<'_, AppState>,
+    track: TrackItem,
+    allow_retry: Option<bool>,
+) -> Result<PreparedTrack, String> {
+    match track.source.as_str() {
+        "local" => {
+            safe_resolve_inside(&state.dirs.media_dir, &track.target)?;
+            let stream_url = state.proxy.local_file_url(&track.target);
+            state
+                .perf
+                .log("prepare_track.local", &format!("file={}", track.target));
+            Ok(PreparedTrack {
+                stream_url,
+                title: track.title,
+                artist: track.artist,
+                duration: track.duration,
+                bitrate: track.bitrate,
+            })
+        }
+        "remote" => {
+            let ytdlp_bin = state.dirs.ytdlp_bin.as_deref();
+            let max_attempts = if allow_retry.unwrap_or(true) { 3 } else { 1 };
+            let mut last_err = String::new();
+            for attempt in 0..max_attempts {
+                let candidates =
+                    ytdlp::resolve_audio_candidates(&track.target, ytdlp_bin, &state.perf).await?;
+                match pick_and_register_working(&state, candidates).await {
+                    Ok((resolved, stream_url)) => {
+                        return Ok(PreparedTrack {
+                            stream_url,
+                            title: if track.title.is_empty() {
+                                resolved.title
+                            } else {
+                                track.title
+                            },
+                            artist: if track.artist.is_empty() || track.artist == "Desconocido" {
+                                resolved.artist
+                            } else {
+                                track.artist
+                            },
+                            duration: track.duration.or(resolved.duration),
+                            bitrate: resolved.bitrate.or(track.bitrate),
+                        });
+                    }
+                    Err(e) => {
+                        last_err = e;
+                        if attempt + 1 < max_attempts {
+                            state.perf.log(
+                                "prepare_track.retry",
+                                &format!("attempt={}/{} backoff_ms=300", attempt + 1, max_attempts),
+                            );
+                            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                        }
+                    }
+                }
+            }
+            Err(last_err)
+        }
+        _ => Err("Tipo de pista no soportado.".to_string()),
+    }
+}
+
+#[tauri::command]
+fn list_local_media(state: State<'_, AppState>) -> Result<Vec<TrackItem>, String> {
+    storage::list_local_media(&state.dirs)
+}
+
+#[tauri::command]
+fn list_skins(state: State<'_, AppState>) -> Result<Vec<SkinInfo>, String> {
+    storage::list_skins(&state.dirs)
+}
+
+#[tauri::command]
+fn load_skin(state: State<'_, AppState>, skin_id: String) -> Result<String, String> {
+    storage::load_skin(&state.dirs, &skin_id)
+}
+
+#[tauri::command]
+fn load_saved_state(state: State<'_, AppState>) -> Result<SavedState, String> {
+    storage::load_saved_state(&state.dirs)
+}
+
+#[tauri::command]
+fn save_saved_state(state: State<'_, AppState>, payload: SavedState) -> Result<(), String> {
+    storage::save_saved_state(&state.dirs, &payload)
+}
+
+const MAX_UI_SCALE: f64 = 2.00;
+const BASE_WIN_W: f64 = 420.0;
+const BASE_WIN_H: f64 = 620.0;
+const BASE_MIN_W: f64 = 380.0;
+const BASE_MIN_H: f64 = 190.0;
+const BASE_MINI_W: f64 = 272.0;
+const BASE_MINI_H: f64 = 52.0;
+
+fn clamp_ui_scale(scale: f64) -> f64 {
+    if !scale.is_finite() {
+        return DEFAULT_UI_SCALE;
+    }
+    scale.clamp(DEFAULT_UI_SCALE, MAX_UI_SCALE)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct WindowSnapshot {
+    width: f64,
+    height: f64,
+    x: i32,
+    y: i32,
+    was_pinned: bool,
+}
+
+fn is_rect_visible_on_any_monitor(
+    window: &tauri::WebviewWindow,
+    x: i32,
+    y: i32,
+    phys_w: i32,
+    phys_h: i32,
+) -> bool {
+    let Ok(monitors) = window.available_monitors() else {
+        return false;
+    };
+    let margin = 48;
+    for mon in monitors {
+        let pos = mon.position();
+        let size = mon.size();
+        let left = pos.x;
+        let top = pos.y;
+        let right = pos.x + size.width as i32;
+        let bottom = pos.y + size.height as i32;
+
+        // Require titlebar and most of the window to remain reachable inside this monitor
+        let fits_x = x >= left - margin && (x + phys_w) <= right + margin;
+        let fits_y = y >= top - 8 && (y + phys_h) <= bottom + margin;
+        if fits_x && fits_y {
+            return true;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn set_ui_scale(
+    window: tauri::WebviewWindow,
+    old_scale: f64,
+    new_scale: f64,
+    is_mini: bool,
+    is_shaded: bool,
+) -> Result<f64, String> {
+    let target = clamp_ui_scale(new_scale);
+    let prev = if old_scale.is_finite() && old_scale > 0.5 {
+        old_scale.clamp(1.0, MAX_UI_SCALE)
+    } else {
+        DEFAULT_UI_SCALE
+    };
+
+    let _ = window.set_zoom(target);
+
+    if is_mini {
+        let mw = (BASE_MINI_W * target).round();
+        let mh = (BASE_MINI_H * target).round();
+        let _ = window.set_min_size(Some(LogicalSize::new(mw, mh)));
+        let _ = window.set_size(LogicalSize::new(mw, mh));
+        return Ok(target);
+    }
+
+    let min_w = (BASE_MIN_W * target).round();
+    let min_h = if is_shaded {
+        (140.0 * target).round()
+    } else {
+        (BASE_MIN_H * target).round()
+    };
+    let _ = window.set_min_size(Some(LogicalSize::new(min_w, min_h)));
+
+    let os_scale = window.scale_factor().unwrap_or(1.0);
+    if let Ok(inner) = window.inner_size() {
+        let cur_w = inner.width as f64 / os_scale;
+        let cur_h = inner.height as f64 / os_scale;
+        let ratio = target / prev;
+        let next_w = (cur_w * ratio).round().max(min_w);
+        let next_h = (cur_h * ratio).round().max(min_h);
+        let _ = window.set_size(LogicalSize::new(next_w, next_h));
+
+        if let Ok(pos) = window.outer_position() {
+            let phys_w = (next_w * os_scale).round() as i32;
+            let phys_h = (next_h * os_scale).round() as i32;
+            if !is_rect_visible_on_any_monitor(&window, pos.x, pos.y, phys_w, phys_h) {
+                let _ = window.center();
+            }
+        }
+    }
+
+    Ok(target)
+}
+
+#[tauri::command]
+fn enter_mini_window(
+    window: tauri::WebviewWindow,
+    was_pinned: bool,
+    ui_scale: Option<f64>,
+    saved_mini_pos: Option<(i32, i32)>,
+) -> Result<WindowSnapshot, String> {
+    let target = clamp_ui_scale(ui_scale.unwrap_or(DEFAULT_UI_SCALE));
+    let os_scale = window.scale_factor().unwrap_or(1.0);
+    let inner = window
+        .inner_size()
+        .map_err(|e| format!("Error leyendo tamaño: {}", e))?;
+    let pos = window
+        .outer_position()
+        .map_err(|e| format!("Error leyendo posición: {}", e))?;
+
+    let snapshot = WindowSnapshot {
+        width: (inner.width as f64 / os_scale).max((BASE_MIN_W * target).round()),
+        height: (inner.height as f64 / os_scale).max((BASE_MIN_H * target).round()),
+        x: pos.x,
+        y: pos.y,
+        was_pinned,
+    };
+
+    let mw = (BASE_MINI_W * target).round();
+    let mh = (BASE_MINI_H * target).round();
+    let _ = window.set_min_size(Some(LogicalSize::new(mw, mh)));
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_size(LogicalSize::new(mw, mh));
+
+    if let Some((mx, my)) = saved_mini_pos {
+        let phys_mw = (mw * os_scale).round() as i32;
+        let phys_mh = (mh * os_scale).round() as i32;
+        if is_rect_visible_on_any_monitor(&window, mx, my, phys_mw, phys_mh) {
+            let _ = window.set_position(PhysicalPosition::new(mx, my));
+        }
+    }
+
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn exit_mini_window(
+    window: tauri::WebviewWindow,
+    snapshot: Option<WindowSnapshot>,
+    ui_scale: Option<f64>,
+) -> Result<Option<(i32, i32)>, String> {
+    let target = clamp_ui_scale(ui_scale.unwrap_or(DEFAULT_UI_SCALE));
+    let os_scale = window.scale_factor().unwrap_or(1.0);
+    let last_mini_pos = window.outer_position().ok().map(|p| (p.x, p.y));
+
+    let min_w = (BASE_MIN_W * target).round();
+    let min_h = (BASE_MIN_H * target).round();
+    let _ = window.set_min_size(Some(LogicalSize::new(min_w, min_h)));
+
+    if let Some(snap) = snapshot {
+        let w = snap.width.max(min_w);
+        let h = snap.height.max(min_h);
+        let _ = window.set_always_on_top(snap.was_pinned);
+        let _ = window.set_size(LogicalSize::new(w, h));
+
+        let phys_w = (w * os_scale).round() as i32;
+        let phys_h = (h * os_scale).round() as i32;
+        if is_rect_visible_on_any_monitor(&window, snap.x, snap.y, phys_w, phys_h) {
+            let _ = window.set_position(PhysicalPosition::new(snap.x, snap.y));
+        } else {
+            let _ = window.center();
+        }
+    } else {
+        let _ = window.set_always_on_top(false);
+        let _ = window.set_size(LogicalSize::new(
+            (BASE_WIN_W * target).round(),
+            (BASE_WIN_H * target).round(),
+        ));
+        let _ = window.center();
+    }
+    Ok(last_mini_pos)
+}
+
+#[tauri::command]
+fn set_window_logical_height(
+    window: tauri::WebviewWindow,
+    height: f64,
+    ui_scale: Option<f64>,
+    is_shaded: Option<bool>,
+) -> Result<(), String> {
+    let target = clamp_ui_scale(ui_scale.unwrap_or(DEFAULT_UI_SCALE));
+    let shaded = is_shaded.unwrap_or(false);
+    let min_w = (BASE_MIN_W * target).round();
+    let min_h = if shaded {
+        (140.0 * target).round()
+    } else {
+        (BASE_MIN_H * target).round()
+    };
+    let _ = window.set_min_size(Some(LogicalSize::new(min_w, min_h)));
+
+    let os_scale = window.scale_factor().unwrap_or(1.0);
+    let inner = window
+        .inner_size()
+        .map_err(|e| format!("Error leyendo tamaño: {}", e))?;
+    let w = (inner.width as f64 / os_scale).max(min_w);
+    let _ = window.set_size(LogicalSize::new(w, height.round().max(min_h)));
+    Ok(())
+}
+
+fn percent_decode_utf8(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+#[tauri::command]
+fn import_local_audio(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<TrackItem, String> {
+    let raw_bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(b) => b.as_slice(),
+        _ => return Err("Se esperaban datos binarios de audio.".to_string()),
+    };
+    let encoded_name = request
+        .headers()
+        .get("x-wenamp-filename")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let filename = percent_decode_utf8(encoded_name);
+    storage::import_local_media_file(&state.dirs, &filename, raw_bytes)
+}
+
+#[tauri::command]
+fn export_playlist_file(
+    state: State<'_, AppState>,
+    name: String,
+    json_content: String,
+) -> Result<String, String> {
+    storage::export_playlist_to_data_dir(&state.dirs, &name, &json_content)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let dirs = storage::resolve_project_dirs(app.handle())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            let perf = PerfLogger::new(&dirs.data_dir)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            perf.log("app.start", "WenAmp initialized");
+
+            let media_dir = dirs.media_dir.clone();
+            let proxy = tauri::async_runtime::block_on(ProxyState::start(media_dir, perf.clone()))
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+
+            app.manage(AppState { dirs, proxy, perf });
+            if let Some(main_win) = app.get_webview_window("main") {
+                let _ = main_win.set_zoom(DEFAULT_UI_SCALE);
+                let _ = main_win.set_min_size(Some(LogicalSize::new(
+                    (BASE_MIN_W * DEFAULT_UI_SCALE).round(),
+                    (BASE_MIN_H * DEFAULT_UI_SCALE).round(),
+                )));
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            check_ytdlp,
+            log_perf_event,
+            resolve_playlist,
+            prepare_track,
+            list_local_media,
+            import_local_audio,
+            list_skins,
+            load_skin,
+            load_saved_state,
+            save_saved_state,
+            export_playlist_file,
+            set_ui_scale,
+            enter_mini_window,
+            exit_mini_window,
+            set_window_logical_height,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error al iniciar WenAmp");
+}

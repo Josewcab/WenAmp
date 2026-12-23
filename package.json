@@ -1,0 +1,15 @@
+{
+  "name": "wenamp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimalist Winamp-inspired audio playlist player powered by Tauri and yt-dlp",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:portable": "powershell -ExecutionPolicy Bypass -File scripts/build-portable.ps1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

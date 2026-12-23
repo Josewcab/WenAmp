@@ -1,0 +1,69 @@
+/* WenAmp Skin: Paper Light (Minimalist Daylight + Vermilion) */
+:root {
+  --bg: #f4f2ed;
+  --chassis: #ece9e2;
+  --chassis-hi: #ffffff;
+  --chassis-lo: #c7c0b3;
+  --surface: #ece9e2;
+  --surface-elev: #e1ddd3;
+  --lcd-bg: #fbfaf7;
+  --pl-bg: #fbfaf7;
+  --border: #d5cfc3;
+  --text: #1b1a18;
+  --text-muted: #6f6a60;
+  --lcd-text: #d9483b;
+  --pl-text: #2a2824;
+  --pl-active-bg: #d9483b;
+  --pl-active-text: #ffffff;
+  --accent: #d9483b;
+  --accent-dim: rgba(217, 72, 59, 0.12);
+  --danger: #c43131;
+  --warn: #c7851c;
+  --vis-bar: #d9483b;
+  --vis-bar-mid: #e67e22;
+  --vis-bar-top: #1b1a18;
+  --vis-peak: #1b1a18;
+  --btn-bg: #e4e0d7;
+  --btn-text: #1b1a18;
+  --btn-hi: #faf8f4;
+  --btn-lo: #bcb5a7;
+  --danger-btn-bg: #f0dcd9;
+  --danger-btn-text: #9e2424;
+  --danger-btn-hi: #fbf0ee;
+  --danger-btn-lo: #cfa49e;
+  --groove-color: rgba(27, 26, 24, 0.14);
+  --mini-shell-bg: linear-gradient(180deg, #f7f5f0 0%, #e4dfd5 100%);
+  --mini-btn-bg: radial-gradient(circle at 32% 28%, #ffffff, #d5cfc3);
+  --mini-nav-color: #1b1a18;
+  --url-pill-bg: #e2ded6;
+  --url-pill-border: #c5beb1;
+  --url-badge-bg: #ffffff;
+  --url-badge-fg: #2b2926;
+  --url-submit-bg: #ffffff;
+  --url-submit-fg: #1b1a18;
+  --tab-bg: #e2ded6;
+  --tab-active-bg: #fbfaf7;
+  --tab-border: #cdc6b8;
+  --tab-active-accent: rgba(217, 72, 59, 0.68);
+  --ctrl-inset-hi: rgba(255, 255, 255, 0.92);
+  --ctrl-inset-lo: rgba(120, 112, 98, 0.35);
+  --ctrl-icon-fill: #645f55;
+  --ctrl-icon-stroke: #24211d;
+  --ctrl-icon-shine: rgba(255, 255, 255, 0.95);
+  --ctrl-active-fill: #d9483b;
+  --ctrl-active-stroke: #6e1c14;
+  --radius: 4px;
+}
+
+.pl-tab-count,
+.pl-tab.active .pl-tab-count {
+  background: rgba(27, 26, 24, 0.08);
+}
+
+.pl-action-icon:hover {
+  background: rgba(27, 26, 24, 0.07);
+}
+
+.track-item.active .track-sub {
+  color: #ffe2df;
+}
