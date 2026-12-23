@@ -1740,9 +1740,11 @@ body {
   height: 25px;
   background: var(--tab-active-bg);
   color: var(--text);
-  border-color: var(--chassis-hi);
+  border-color: color-mix(in srgb, var(--border) 88%, var(--chassis-hi));
   border-top: 2px solid var(--tab-active-accent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.24);
   z-index: 1;
 }
 
@@ -2081,13 +2083,14 @@ body {
   list-style: none;
   overflow-y: auto;
   margin: 0 8px;
-  padding: 2px 3px;
+  padding: 4px;
   background: var(--pl-bg);
-  border: 1px solid var(--chassis-hi);
-  border-top-color: var(--chassis-lo);
-  border-left-color: var(--chassis-lo);
-  border-radius: 0 3px 3px 3px;
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.75);
+  border: 1px solid color-mix(in srgb, var(--border) 82%, var(--chassis-lo));
+  border-radius: 0 4px 4px 4px;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.58),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.25),
+    0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .track-list::-webkit-scrollbar {
@@ -2790,8 +2793,6 @@ body {
 }
 
 .pl-filter-btn {
-  min-width: 28px;
-  padding: 0 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
