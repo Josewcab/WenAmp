@@ -937,7 +937,7 @@ pub async fn fetch_related_fallback(
             if raw_title.is_empty()
                 || raw_title == "[Deleted video]"
                 || raw_title == "[Private video]"
-                || crate::youtube::is_non_music_junk_title(raw_title, false)
+                || crate::discover_ranker::DiscoverRanker::is_non_music_junk_title(raw_title, false)
             {
                 continue;
             }

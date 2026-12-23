@@ -1,5 +1,7 @@
+mod discover_ranker;
 mod perflog;
 mod proxy;
+mod search_ranker;
 mod security;
 mod storage;
 mod updater;
