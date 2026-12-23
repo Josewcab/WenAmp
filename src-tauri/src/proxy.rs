@@ -148,9 +148,10 @@ impl ProxyState {
                     .and_then(|(_, v)| v.parse::<u64>().ok())
             });
 
-        // 2. If stream is larger than 1 MB, also probe near the end to catch YouTube's 1 MB 403 cliff
+        // 2. Always probe near the end too: YouTube can allow `bytes=0-1` while returning 403
+        //    on the rest of the stream (including < 1 MB format 139/249 tracks on short songs).
         if let Some(tot) = total_len {
-            if tot > GOOGLEVIDEO_CHUNK_BYTES + 16 {
+            if tot > 64 {
                 let tail_start = tot - 2;
                 let tail_end = tot - 1;
                 let tail_range = format!("bytes={}-{}", tail_start, tail_end);

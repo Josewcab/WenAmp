@@ -1809,7 +1809,7 @@
     for (let step = 1; step <= maxCount; step++) {
       let idx = currentIdx + step;
       if (idx >= pl.tracks.length) {
-        if (state.repeatMode === "all") {
+        if (!pl.isDiscover && state.repeatMode === "all") {
           idx = idx % pl.tracks.length;
         } else {
           break;
@@ -1822,7 +1822,12 @@
     return upcoming;
   }
 
-  function schedulePrefetchNext(currentIdx, seq, playlistId = state.playingPlaylistId) {
+  function schedulePrefetchNext(
+    currentIdx,
+    seq,
+    playlistId = state.playingPlaylistId,
+    delayMs = 1500
+  ) {
     cancelPendingPrefetch();
     const pl = state.playlists.find((p) => p.id === playlistId) || getPlayingPlaylist();
     if (!pl || pl.tracks.length <= 1) return;
@@ -1833,7 +1838,7 @@
       .filter((tr) => tr && tr.source === "remote");
     if (upcoming.length === 0) return;
 
-    // Wait 1.5s before prefetching +1, then chain +2 sequentially (no parallel yt-dlp burst / 403)
+    // Wait briefly before prefetching +1, then chain +2 sequentially (no parallel yt-dlp burst / 403)
     prefetchTimer = setTimeout(async () => {
       if (seq !== state.playSeq || el.audio.paused) return;
       try {
@@ -1844,7 +1849,7 @@
         if (seq !== state.playSeq || el.audio.paused) return;
         resolveStreamCached(upcoming[1], false).catch(() => {});
       }, 600);
-    }, 1500);
+    }, delayMs);
   }
 
   function formatLcdTitle(track) {
@@ -1927,7 +1932,27 @@
       const tAudioStart = performance.now();
       el.audio.src = prepared.stream_url;
       el.audio.volume = state.muted ? 0 : state.volume;
-      await el.audio.play();
+      try {
+        await el.audio.play();
+      } catch (playErr) {
+        if (mySeq !== state.playSeq) return;
+        const isAbort = playErr && playErr.name === "AbortError";
+        if (isAbort || track.source !== "remote") {
+          throw playErr;
+        }
+        // Stream URL returned 403/failed right at playback start (e.g. stale prefetch):
+        // invalidate cache and do one clean re-resolve before surfacing an error.
+        state.streamCache.delete(cacheKey);
+        const fresh = await resolveStreamCached(track, true);
+        if (mySeq !== state.playSeq) return;
+        if (fresh.bitrate) {
+          track.bitrate = fresh.bitrate;
+          el.specKbps.textContent = String(fresh.bitrate);
+        }
+        el.audio.src = fresh.stream_url;
+        el.audio.volume = state.muted ? 0 : state.volume;
+        await el.audio.play();
+      }
       if (mySeq !== state.playSeq) return;
       const audioStartMs = Math.round(performance.now() - tAudioStart);
       const totalPlayMs = Math.round(performance.now() - tPlayStart);
@@ -1950,7 +1975,7 @@
       tickSearchAutoClean();
       schedulePrefetchNext(index, mySeq, pl.id);
       if (pl.isDiscover) {
-        maybeTopUpDiscover(pl, index, fromAutoAdvance);
+        maybeTopUpDiscover(pl, index);
       }
     } catch (err) {
       if (mySeq !== state.playSeq) return;
@@ -3746,9 +3771,36 @@
     }
   }
 
+  function canonicalDiscoverTitleKey(rawTitle) {
+    const noise = new Set([
+      "official", "oficial", "mv", "music", "video", "videoclip", "visualizer", "visualiser",
+      "debut", "audio", "lyric", "lyrics", "letra", "letras", "choreography", "performance",
+      "dance", "practice", "ver", "version", "versión", "hd", "hq", "4k", "live", "teaser",
+      "clip", "short", "full", "sub", "subs", "espanol", "español", "spanish", "english",
+      "feat", "ft", "featuring", "prod", "remastered", "remaster", "the", "a", "an", "el",
+      "la", "los", "las", "de", "del", "of", "by", "x", "y", "and",
+    ]);
+    const tokens = String(rawTitle || "")
+      .toLowerCase()
+      .match(/[a-z0-9\u00c0-\u024f]+%?/g) || [];
+    const kept = [];
+    for (const tok of tokens) {
+      const bare = tok.replace(/%+$/, "");
+      if (!bare) continue;
+      const hasDigit = /\d/.test(bare);
+      if (!hasDigit && bare.length < 2) continue;
+      if (noise.has(bare)) continue;
+      kept.push(tok);
+    }
+    return [...new Set(kept)].sort().join(" ");
+  }
+
   function appendFromDiscoverPool(pl, wantedCount) {
     if (!pl || wantedCount <= 0 || state.discoverPool.length === 0) return 0;
     const existingKeys = new Set(pl.tracks.map((tr) => canonicalTrackKey(tr.source, tr.target)));
+    const existingTitleKeys = new Set(
+      pl.tracks.map((tr) => canonicalDiscoverTitleKey(tr.title)).filter(Boolean)
+    );
     const startIdx = pl.tracks.length;
     let added = 0;
 
@@ -3756,8 +3808,10 @@
       const next = state.discoverPool.shift();
       if (!next || !next.target) continue;
       const key = canonicalTrackKey(next.source || "remote", next.target);
-      if (existingKeys.has(key)) continue;
+      const tKey = canonicalDiscoverTitleKey(next.title);
+      if (existingKeys.has(key) || (tKey && existingTitleKeys.has(tKey))) continue;
       existingKeys.add(key);
+      if (tKey) existingTitleKeys.add(tKey);
       pl.tracks.push({
         id: next.id || `disc-${Date.now()}-${added}`,
         title: String(next.title || t("pl.imported_track")),
@@ -3777,7 +3831,7 @@
       renderTrackList();
       scheduleSave();
       if (pl.id === state.playingPlaylistId && !el.audio.paused && el.audio.src) {
-        schedulePrefetchNext(state.currentTrackIndex, state.playSeq, pl.id);
+        schedulePrefetchNext(state.currentTrackIndex, state.playSeq, pl.id, 300);
       }
     }
     return added;
@@ -3803,8 +3857,8 @@
       }
       const recentArtists = pl.tracks
         .slice(-2)
-        .map((tr) => tr.artist || tr.title || "")
-        .filter(Boolean);
+        .map((tr) => `${tr.artist || ""}||${tr.title || ""}`)
+        .filter((s) => s !== "||");
       let items = await invoke("discover_related", {
         seedVideoId: seedId,
         seedDuration: Number.isFinite(seedTrack.duration) ? seedTrack.duration : null,
@@ -3853,15 +3907,17 @@
     }
   }
 
-  function maybeTopUpDiscover(pl, currentIdx, fromAutoAdvance = false) {
-    if (!pl || !pl.isDiscover || state.discoverFeeding) return;
-    const remainingByPos = Math.max(0, pl.tracks.length - 1 - currentIdx);
-    const shouldTopUp = fromAutoAdvance ? remainingByPos < 2 : remainingByPos === 0;
+  const DISCOVER_LOOKAHEAD = 2;
 
-    if (shouldTopUp) {
+  function maybeTopUpDiscover(pl, currentIdx) {
+    if (!pl || !pl.isDiscover || state.discoverFeeding) return;
+    const remainingAhead = Math.max(0, pl.tracks.length - 1 - currentIdx);
+    const needed = DISCOVER_LOOKAHEAD - remainingAhead;
+
+    if (needed > 0) {
       const seed = pl.tracks[currentIdx] || pl.tracks[pl.tracks.length - 1];
       if (seed && seed.source === "remote") {
-        feedDiscoverTracks(pl, seed, 2);
+        feedDiscoverTracks(pl, seed, needed);
       }
     }
   }

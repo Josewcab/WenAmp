@@ -1316,40 +1316,235 @@ pub fn is_non_music_junk_title(title: &str, allow_long_form: bool) -> bool {
     false
 }
 
-fn normalized_title_key(title: &str) -> String {
-    clean_music_title(title)
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
+/// Extracts canonical song tokens (stripping MV/Visualizer/Official/Choreography noise while
+/// preserving numbers & percentages like "0%"), used to catch duplicate versions of the same song.
+fn canonical_song_tokens(raw_title: &str) -> HashSet<String> {
+    const NOISE: &[&str] = &[
+        "official",
+        "oficial",
+        "mv",
+        "music",
+        "video",
+        "videoclip",
+        "visualizer",
+        "visualiser",
+        "debut",
+        "audio",
+        "lyric",
+        "lyrics",
+        "letra",
+        "letras",
+        "choreography",
+        "performance",
+        "dance",
+        "practice",
+        "ver",
+        "version",
+        "versión",
+        "hd",
+        "hq",
+        "4k",
+        "live",
+        "teaser",
+        "clip",
+        "short",
+        "full",
+        "sub",
+        "subs",
+        "espanol",
+        "español",
+        "spanish",
+        "english",
+        "feat",
+        "ft",
+        "featuring",
+        "prod",
+        "remastered",
+        "remaster",
+        "the",
+        "a",
+        "an",
+        "el",
+        "la",
+        "los",
+        "las",
+        "de",
+        "del",
+        "of",
+        "by",
+        "x",
+        "y",
+        "and",
+    ];
 
-fn artist_diversity_key(channel: &str, title: &str) -> String {
-    let clean_chan = strip_topic_suffix(channel)
-        .to_lowercase()
-        .replace("vevo", "")
-        .replace("official", "")
-        .trim()
-        .to_string();
-    // If the title follows "Artist - Song", prefer the artist prefix when channel looks generic
-    if let Some((lead, _)) = title.split_once(" - ") {
-        let lead_clean = lead
-            .to_lowercase()
-            .replace("official", "")
-            .trim()
-            .to_string();
-        if !lead_clean.is_empty()
-            && lead_clean.len() <= 40
-            && !is_topic_channel_name(channel)
-            && !clean_chan.contains(&lead_clean)
-        {
-            return lead_clean;
+    let cleaned = clean_music_title(raw_title).to_lowercase();
+    let mut tokens = HashSet::new();
+    let mut buf = String::new();
+
+    let flush = |b: &mut String, out: &mut HashSet<String>| {
+        let tok = b.trim_matches('%').to_string();
+        let raw_tok = b.clone();
+        b.clear();
+        if tok.is_empty() {
+            return;
+        }
+        // Keep tokens with >= 2 chars OR numeric/percentage titles like "0%" / "7"
+        let has_digit = tok.chars().any(|c| c.is_ascii_digit());
+        if !has_digit && tok.chars().count() < 2 {
+            return;
+        }
+        if NOISE.contains(&tok.as_str()) {
+            return;
+        }
+        if raw_tok.ends_with('%') && has_digit {
+            out.insert(raw_tok);
+        } else {
+            out.insert(tok);
+        }
+    };
+
+    for ch in cleaned.chars() {
+        if ch.is_alphanumeric() || ch == '%' {
+            buf.push(ch);
+        } else {
+            flush(&mut buf, &mut tokens);
         }
     }
-    clean_chan
+    flush(&mut buf, &mut tokens);
+    tokens
+}
+
+/// Extracts just the quoted or post-dash song name tokens when present, helping distinguish
+/// "SANTOS BRAVOS - ORIGAMI" from "SANTOS BRAVOS - MHM" while matching "ORIGAMI" with "ORIGAMI OFFICIAL MV".
+fn core_title_part(raw_title: &str) -> String {
+    // Check quoted song title first (e.g. SANTOS BRAVOS "0%" DEBUT VISUALIZER -> 0%)
+    for (open, close) in [('"', '"'), ('“', '”'), ('\'', '\''), ('‘', '’'), ('«', '»')] {
+        if let Some(start) = raw_title.find(open) {
+            let rest = &raw_title[start + open.len_utf8()..];
+            if let Some(end) = rest.find(close) {
+                let inside = rest[..end].trim();
+                if !inside.is_empty() && inside.len() <= 60 {
+                    return inside.to_string();
+                }
+            }
+        }
+    }
+    // Otherwise prefer the part after " - " if present (Artist - Song)
+    for sep in [" - ", " — ", " – "] {
+        if let Some((_, right)) = raw_title.split_once(sep) {
+            let trimmed = right.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    raw_title.to_string()
+}
+
+pub fn are_discover_duplicate_titles(title_a: &str, title_b: &str) -> bool {
+    let ta = canonical_song_tokens(title_a);
+    let tb = canonical_song_tokens(title_b);
+    if ta.is_empty() || tb.is_empty() {
+        return false;
+    }
+    // Exact canonical token equality (e.g. `SANTOS BRAVOS "0%" DEBUT VISUALIZER` == `SANTOS BRAVOS “0%” Official MV`)
+    if ta == tb {
+        return true;
+    }
+    // Core song part match + shared artist/context token (e.g. `SANTOS BRAVOS - ORIGAMI` vs `SANTOS BRAVOS x &TEAM - “ORIGAMI” OFFICIAL MV`)
+    let core_a = canonical_song_tokens(&core_title_part(title_a));
+    let core_b = canonical_song_tokens(&core_title_part(title_b));
+    if !core_a.is_empty() && core_a == core_b {
+        let shared_all = ta.intersection(&tb).count();
+        if shared_all > core_a.len() || core_a.len() >= 2 {
+            return true;
+        }
+    }
+    // Strong subset match only when both share the core song part (prevents matching two different songs by the same artist)
+    if !core_a.is_empty() && !core_b.is_empty() {
+        let core_inter = core_a.intersection(&core_b).count();
+        let core_min = core_a.len().min(core_b.len());
+        if core_inter == core_min {
+            let all_inter = ta.intersection(&tb).count();
+            let all_min = ta.len().min(tb.len());
+            if all_min >= 2 && all_inter * 4 >= all_min * 3 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Extracts normalized artist/collaborator keys from BOTH channel (handling "HYBE LABELS y SANTOS BRAVOS",
+/// "HYBE LABELS y 2 más", "- Topic") and title prefix ("ARTIST - Song" / `ARTIST "Song"`).
+fn extract_artist_keys(channel: &str, title: &str) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    let mut push_key = |raw: &str| {
+        let clean = strip_topic_suffix(raw)
+            .to_lowercase()
+            .replace("vevo", "")
+            .replace("official", "")
+            .replace("oficial", "")
+            .trim()
+            .to_string();
+        if clean.len() < 2
+            || clean.ends_with(" más")
+            || clean.ends_with(" mas")
+            || clean.ends_with(" more")
+            || clean.chars().all(|c| c.is_ascii_digit() || c.is_whitespace())
+        {
+            return;
+        }
+        if !keys.contains(&clean) {
+            keys.push(clean);
+        }
+    };
+
+    // Split YouTube collaborator channels ("HYBE LABELS y SANTOS BRAVOS", "Artist A & Artist B")
+    let chan_norm = strip_topic_suffix(channel);
+    let mut split_found = false;
+    for sep in [" y ", " and ", " & ", ", ", " x ", " X "] {
+        if chan_norm.contains(sep) {
+            split_found = true;
+            for part in chan_norm.split(sep) {
+                push_key(part);
+            }
+        }
+    }
+    if !split_found {
+        push_key(chan_norm);
+    }
+
+    // Also inspect title lead before " - " or before opening quote (e.g. `SANTOS BRAVOS "0%" ...`)
+    if let Some((lead, _)) = title.split_once(" - ") {
+        for sep in [" x ", " X ", " & ", " feat. ", " ft. "] {
+            if lead.contains(sep) {
+                for part in lead.split(sep) {
+                    push_key(part);
+                }
+            }
+        }
+        push_key(lead);
+    } else {
+        for q in ['"', '“', '\''] {
+            if let Some(pos) = title.find(q) {
+                let lead = title[..pos].trim();
+                if lead.len() >= 2 && lead.len() <= 40 {
+                    push_key(lead);
+                }
+                break;
+            }
+        }
+    }
+
+    keys
+}
+
+fn artists_overlap(a: &[String], b: &[String]) -> bool {
+    a.iter().any(|ka| {
+        b.iter()
+            .any(|kb| ka == kb || (ka.len() >= 4 && kb.len() >= 4 && (ka.contains(kb.as_str()) || kb.contains(ka.as_str()))))
+    })
 }
 
 fn collect_next_renderers(
@@ -1492,7 +1687,7 @@ fn curate_related_tracks(
     seed_duration: Option<f64>,
     recent_artists: &[String],
     exclude_ids: &HashSet<String>,
-    exclude_titles: &HashSet<String>,
+    exclude_titles: &[String],
     mix_hits: Vec<RelatedRawHit>,
     sidebar_hits: Vec<RelatedRawHit>,
     limit: usize,
@@ -1543,8 +1738,10 @@ fn curate_related_tracks(
                 continue;
             }
         }
-        let norm_t = normalized_title_key(&hit.title);
-        if norm_t.is_empty() || exclude_titles.contains(&norm_t) {
+        if exclude_titles
+            .iter()
+            .any(|ex| are_discover_duplicate_titles(&hit.title, ex))
+        {
             continue;
         }
 
@@ -1563,6 +1760,14 @@ fn curate_related_tracks(
         if hit.is_verified_artist {
             score += 25;
         }
+        let lower_t = hit.title.to_lowercase();
+        if lower_t.contains("choreography")
+            || lower_t.contains("dance practice")
+            || lower_t.contains("official mv")
+            || lower_t.contains("official music video")
+        {
+            score -= 14;
+        }
         if let Some(views) = hit.view_count {
             if views >= 1_000_000 {
                 score += 22;
@@ -1577,23 +1782,28 @@ fn curate_related_tracks(
 
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.mix_rank.cmp(&b.1.mix_rank)));
 
-    // Deduplicate candidate titles before greedy artist-cooldown scheduling
+    // Deduplicate alternate versions of the same song ("0% DEBUT VISUALIZER" vs "0% Official MV", "ORIGAMI" vs "ORIGAMI OFFICIAL MV")
     let mut unique_pool: Vec<RelatedRawHit> = Vec::with_capacity(scored.len());
-    let mut used_titles: HashSet<String> = HashSet::new();
     for (_, hit) in scored {
-        let norm_t = normalized_title_key(&hit.title);
-        if used_titles.insert(norm_t) {
-            unique_pool.push(hit);
+        if unique_pool
+            .iter()
+            .any(|kept| are_discover_duplicate_titles(&kept.title, &hit.title))
+        {
+            continue;
         }
+        unique_pool.push(hit);
     }
 
     // Artist cooldown scheduling: require at least 2 tracks by other artists before repeating an artist
-    // (including the seed track and recent tracks already at the tail of the Discover list).
+    // (including the seed track, collaborator labels, and recent tracks already at the tail of Discover).
     let mut selected: Vec<SearchResultItem> = Vec::with_capacity(limit);
-    let mut recent_window: Vec<String> = recent_artists
+    let mut recent_window: Vec<Vec<String>> = recent_artists
         .iter()
-        .map(|a| artist_diversity_key(a, ""))
-        .filter(|a| !a.is_empty())
+        .map(|entry| {
+            let (ch, ti) = entry.split_once("||").unwrap_or((entry.as_str(), ""));
+            extract_artist_keys(ch, ti)
+        })
+        .filter(|keys| !keys.is_empty())
         .collect();
     if recent_window.len() > 2 {
         recent_window = recent_window.split_off(recent_window.len() - 2);
@@ -1620,22 +1830,25 @@ fn curate_related_tracks(
         let pick_idx = unique_pool
             .iter()
             .position(|h| {
-                let k = artist_diversity_key(&h.channel, &h.title);
-                k.is_empty() || !recent_window.iter().any(|r| r == &k)
+                let keys = extract_artist_keys(&h.channel, &h.title);
+                keys.is_empty() || !recent_window.iter().any(|r| artists_overlap(r, &keys))
             })
             .or_else(|| {
-                let last = recent_window.last().map(|s| s.as_str()).unwrap_or("");
                 unique_pool.iter().position(|h| {
-                    let k = artist_diversity_key(&h.channel, &h.title);
-                    k.is_empty() || k != last
+                    let keys = extract_artist_keys(&h.channel, &h.title);
+                    keys.is_empty()
+                        || recent_window
+                            .last()
+                            .map(|last| !artists_overlap(last, &keys))
+                            .unwrap_or(true)
                 })
             })
             .unwrap_or(0);
 
         let chosen = unique_pool.remove(pick_idx);
-        let akey = artist_diversity_key(&chosen.channel, &chosen.title);
-        if !akey.is_empty() {
-            recent_window.push(akey);
+        let keys = extract_artist_keys(&chosen.channel, &chosen.title);
+        if !keys.is_empty() {
+            recent_window.push(keys);
             if recent_window.len() > 2 {
                 recent_window.remove(0);
             }
@@ -1707,11 +1920,6 @@ pub async fn fetch_related_music(
     collect_next_renderers(&json, &mut mix_hits, &mut sidebar_hits);
 
     let excl_ids: HashSet<String> = exclude_ids.iter().cloned().collect();
-    let excl_titles: HashSet<String> = exclude_titles
-        .iter()
-        .map(|s| normalized_title_key(s))
-        .filter(|s| !s.is_empty())
-        .collect();
 
     let safe_limit = limit.clamp(2, 20);
     let curated = curate_related_tracks(
@@ -1719,7 +1927,7 @@ pub async fn fetch_related_music(
         seed_duration,
         recent_artists,
         &excl_ids,
-        &excl_titles,
+        exclude_titles,
         mix_hits,
         sidebar_hits,
         safe_limit,
@@ -2023,13 +2231,13 @@ mod tests {
         ];
 
         // Seed is BandA: BandA cannot reappear until at least 2 tracks by other artists (BandB, BandC)
-        let recent = vec!["BandA - Topic".to_string()];
+        let recent = vec!["BandA - Topic||Seed Song".to_string()];
         let res = curate_related_tracks(
             "seed0000000",
             Some(220.0),
             &recent,
             &HashSet::new(),
-            &HashSet::new(),
+            &[],
             mix,
             vec![],
             4,
@@ -2039,5 +2247,30 @@ mod tests {
         assert_eq!(res[1].id, "good3333333"); // BandC
         assert_eq!(res[2].id, "good4444444"); // BandA allowed now (2 songs after seed BandA!)
         assert_eq!(res[3].id, "good2222222"); // BandB allowed now (2 songs after res[0] BandB!)
+    }
+
+    #[test]
+    fn catches_mv_visualizer_and_collab_duplicate_versions() {
+        assert!(are_discover_duplicate_titles(
+            "SANTOS BRAVOS \"0%\" DEBUT VISUALIZER",
+            "SANTOS BRAVOS “0%” Official MV"
+        ));
+        assert!(are_discover_duplicate_titles(
+            "SANTOS BRAVOS - ORIGAMI",
+            "SANTOS BRAVOS x &TEAM - “ORIGAMI” OFFICIAL MV"
+        ));
+        // Distinct songs by the same artist MUST NOT be treated as duplicates
+        assert!(!are_discover_duplicate_titles(
+            "SANTOS BRAVOS - ORIGAMI",
+            "SANTOS BRAVOS - \"MHM\""
+        ));
+        assert!(!are_discover_duplicate_titles(
+            "SANTOS BRAVOS \"0%\" DEBUT VISUALIZER",
+            "SANTOS BRAVOS - \"MHM\""
+        ));
+        // Collaborator channel "HYBE LABELS y SANTOS BRAVOS" overlaps with title artist "SANTOS BRAVOS - ORIGAMI"
+        let k1 = extract_artist_keys("HYBE LABELS y SANTOS BRAVOS", "SANTOS BRAVOS \"0%\" DEBUT VISUALIZER");
+        let k2 = extract_artist_keys("Amanecer", "SANTOS BRAVOS - ORIGAMI");
+        assert!(artists_overlap(&k1, &k2));
     }
 }

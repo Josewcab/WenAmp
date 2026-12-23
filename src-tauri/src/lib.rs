@@ -142,15 +142,15 @@ async fn pick_and_register_working(
     let t0 = Instant::now();
     let mut trace = Vec::new();
     let mut chosen: Option<(ResolvedAudio, Option<u64>)> = None;
-    let mut tv_probed = 0usize;
+    let mut failed_403_clients: std::collections::HashSet<String> =
+        std::collections::HashSet::new();
 
     for cand in candidates {
-        // Avoid wasting 400-700 ms probing 5 duplicate TVHTML5 formats when the first already failed
-        if cand.client_tag.eq_ignore_ascii_case("TVHTML5") {
-            if tv_probed >= 1 {
-                continue;
-            }
-            tv_probed += 1;
+        // Formats from the same YouTube client response share the same auth/n-token:
+        // once a client returns 403 (start or tail), remaining formats from that client fail too.
+        let client_key = cand.client_tag.to_ascii_uppercase();
+        if !client_key.is_empty() && failed_403_clients.contains(&client_key) {
+            continue;
         }
 
         let probe = state
@@ -168,6 +168,9 @@ async fn pick_and_register_working(
                     "{}:{}:{}:{}",
                     cand.format_id, cand.client_tag, phase, code
                 ));
+                if code == 403 && !client_key.is_empty() {
+                    failed_403_clients.insert(client_key);
+                }
             }
             Err(e) => {
                 trace.push(format!("{}:{}:err({})", cand.format_id, cand.client_tag, e));
@@ -440,7 +443,12 @@ async fn prepare_track(
                 seq.push(ytdlp::EXTRACTION_PROFILES[0]);
                 seq
             } else {
-                vec![ytdlp::EXTRACTION_PROFILES[0]]
+                // Background prefetch: try fast_no_js + 1 fallback so transient tail:403 still caches cleanly
+                let mut seq = vec![ytdlp::EXTRACTION_PROFILES[0]];
+                if ytdlp::EXTRACTION_PROFILES.len() > 1 {
+                    seq.push(ytdlp::EXTRACTION_PROFILES[1]);
+                }
+                seq
             };
 
             let mut last_err = String::new();
@@ -509,9 +517,11 @@ async fn prepare_track(
                 }
             }
 
-            if let Some(reason) = detect_policy_issue(&last_err) {
-                let diag = build_anonymous_diagnostic(&state, reason, &failed_profiles);
-                return Err(format!("POLICY_ALERT::{}::{}", diag, last_err));
+            if do_retry {
+                if let Some(reason) = detect_policy_issue(&last_err) {
+                    let diag = build_anonymous_diagnostic(&state, reason, &failed_profiles);
+                    return Err(format!("POLICY_ALERT::{}::{}", diag, last_err));
+                }
             }
 
             Err(format!(
