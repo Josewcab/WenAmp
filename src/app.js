@@ -1236,6 +1236,7 @@
             id: p.id,
             name: p.name,
             is_discover: Boolean(p.isDiscover),
+            last_added_at: Number(p.lastAddedAt) || 0,
             tracks: p.tracks,
           })),
           active_playlist_id: state.activePlaylistId,
@@ -1360,9 +1361,32 @@
     }
   }
 
+  function touchPlaylistAdded(pl) {
+    if (!pl || pl.isDiscover || pl.id === DISCOVER_PLAYLIST_ID) return;
+    let maxPrev = 0;
+    for (const item of state.playlists) {
+      const ts = Number(item.lastAddedAt) || 0;
+      if (ts > maxPrev) maxPrev = ts;
+    }
+    pl.lastAddedAt = Math.max(Date.now(), maxPrev + 1);
+  }
+
+  function sortPlaylistsByRecentAdded(list) {
+    const orderIdx = new Map(state.playlists.map((p, i) => [p.id, i]));
+    return [...list].sort((a, b) => {
+      const aDisc = Boolean(a.isDiscover || a.id === DISCOVER_PLAYLIST_ID);
+      const bDisc = Boolean(b.isDiscover || b.id === DISCOVER_PLAYLIST_ID);
+      if (aDisc !== bDisc) return aDisc ? 1 : -1;
+      const aTs = Number(a.lastAddedAt) || 0;
+      const bTs = Number(b.lastAddedAt) || 0;
+      if (bTs !== aTs) return bTs - aTs;
+      return (orderIdx.get(a.id) ?? 0) - (orderIdx.get(b.id) ?? 0);
+    });
+  }
+
   function openTrackPlPopover(track, anchorBtn, rowEl) {
     if (!el.trackPlPopover || !track || !anchorBtn) return;
-    const normals = getNormalPlaylists();
+    const normals = sortPlaylistsByRecentAdded(getNormalPlaylists());
     if (normals.length === 0) return;
 
     const wasSameRow = state.trackPlPopoverOpen && state.trackPlPopoverRowEl === rowEl;
@@ -3100,6 +3124,7 @@
       }
 
       pl.tracks.push(...freshTracks);
+      touchPlaylistAdded(pl);
       insertIntoShufflePending(pl, startIndex, freshTracks.length);
       renderTrackList();
       scheduleSave();
@@ -3806,6 +3831,7 @@
     };
 
     pl.tracks.push(track);
+    touchPlaylistAdded(pl);
     insertIntoShufflePending(pl, startIdx, 1);
     renderTrackList();
     scheduleSave();
@@ -4180,6 +4206,9 @@
       }
     }
 
+    if (addedCount > 0) {
+      touchPlaylistAdded(pl);
+    }
     insertIntoShufflePending(pl, startIdx, addedCount);
     renderTrackList();
     scheduleSave();
@@ -5037,7 +5066,9 @@
           : file.name.replace(/\.(wenamp|buenamp)\.json$/i, "").replace(/\.json$/i, "").slice(0, 48) || t("pl.imported_name");
 
       const newId = `pl-${Date.now()}`;
-      state.playlists.push({ id: newId, name: rawName, isDiscover: false, tracks: importedTracks });
+      const importedPl = { id: newId, name: rawName, isDiscover: false, lastAddedAt: 0, tracks: importedTracks };
+      touchPlaylistAdded(importedPl);
+      state.playlists.push(importedPl);
       closePlaylistPicker();
       state.lastNormalPlaylistId = newId;
       state.activePlaylistId = newId;
@@ -5457,12 +5488,17 @@
       ...tItem,
       id: `dup-${Date.now()}-${i}`,
     }));
-    state.playlists.push({
+    const dupPl = {
       id: copyId,
       name: copyName,
       isDiscover: false,
+      lastAddedAt: 0,
       tracks: copyTracks,
-    });
+    };
+    if (copyTracks.length > 0) {
+      touchPlaylistAdded(dupPl);
+    }
+    state.playlists.push(dupPl);
     closePlaylistPicker();
     state.lastNormalPlaylistId = copyId;
     state.activePlaylistId = copyId;
@@ -5489,6 +5525,7 @@
       ...track,
       id: `cp-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
     });
+    touchPlaylistAdded(dest);
     insertIntoShufflePending(dest, startIdx, 1);
     renderPlaylistTabs();
     scheduleSave();
@@ -5589,8 +5626,10 @@
       },
       { sep: true },
     ];
-    for (const dest of state.playlists) {
-      if (dest.id === activePl.id) continue;
+    const destinations = sortPlaylistsByRecentAdded(
+      state.playlists.filter((dest) => dest.id !== activePl.id)
+    );
+    for (const dest of destinations) {
       const exists = dest.tracks.some((item) => canonicalTrackKey(item.source, item.target) === key);
       items.push({
         label: dest.name,
@@ -5920,6 +5959,7 @@
           state.playlists = saved.playlists.map((p) => ({
             ...p,
             isDiscover: Boolean(p.is_discover || p.id === DISCOVER_PLAYLIST_ID),
+            lastAddedAt: Number(p.last_added_at) || 0,
           }));
         }
         state.activePlaylistId = saved.active_playlist_id || state.playlists[0].id;

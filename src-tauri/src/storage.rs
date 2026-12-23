@@ -44,6 +44,8 @@ pub struct SavedPlaylist {
     pub name: String,
     #[serde(default)]
     pub is_discover: bool,
+    #[serde(default)]
+    pub last_added_at: u64,
     pub tracks: Vec<TrackItem>,
 }
 
@@ -124,6 +126,7 @@ impl Default for SavedState {
                 id: "default".to_string(),
                 name: "Playlist 1".to_string(),
                 is_discover: false,
+                last_added_at: 0,
                 tracks: vec![],
             }],
             active_playlist_id: Some("default".to_string()),
@@ -327,6 +330,10 @@ fn default_playlist_version() -> u32 {
     1
 }
 
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PlaylistFile {
     #[serde(default = "default_playlist_format")]
@@ -336,6 +343,8 @@ struct PlaylistFile {
     #[serde(default)]
     id: String,
     name: String,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    last_added_at: u64,
     #[serde(default)]
     tracks: Vec<TrackItem>,
 }
@@ -539,6 +548,7 @@ fn load_playlists_from_dir(playlists_dir: &Path, order: &[String]) -> Vec<SavedP
                 id,
                 name,
                 is_discover: false,
+                last_added_at: parsed.last_added_at,
                 tracks: parsed.tracks,
             },
         ));
@@ -580,6 +590,7 @@ pub fn load_saved_state(dirs: &ProjectDirs) -> Result<SavedState, String> {
                 id: "default".to_string(),
                 name: "Playlist 1".to_string(),
                 is_discover: false,
+                last_added_at: 0,
                 tracks: vec![],
             });
         }
@@ -678,6 +689,7 @@ pub fn save_saved_state(dirs: &ProjectDirs, state: &SavedState) -> Result<(), St
             version: default_playlist_version(),
             id: pl.id.clone(),
             name: pl.name.clone(),
+            last_added_at: pl.last_added_at,
             tracks: pl.tracks.clone(),
         };
         let bytes = serde_json::to_vec_pretty(&file_obj)
@@ -1095,18 +1107,21 @@ mod tests {
                 id: "pl-1".into(),
                 name: "Rock 90s".into(),
                 is_discover: false,
+                last_added_at: 1_700_000_100_000,
                 tracks: vec![sample_track("abc12345678", "Track One")],
             },
             SavedPlaylist {
                 id: "pl-2".into(),
                 name: "Synthwave".into(),
                 is_discover: false,
+                last_added_at: 1_700_000_200_000,
                 tracks: vec![sample_track("def12345678", "Track Two")],
             },
             SavedPlaylist {
                 id: "__discover__".into(),
                 name: "Descubrir".into(),
                 is_discover: true,
+                last_added_at: 0,
                 tracks: vec![sample_track("ghi12345678", "Radio Track")],
             },
         ];
@@ -1130,8 +1145,11 @@ mod tests {
         let loaded = load_saved_state(&dirs).unwrap();
         assert_eq!(loaded.playlists.len(), 4);
         assert_eq!(loaded.playlists[0].name, "Rock 90s");
+        assert_eq!(loaded.playlists[0].last_added_at, 1_700_000_100_000);
         assert_eq!(loaded.playlists[1].name, "Synthwave");
+        assert_eq!(loaded.playlists[1].last_added_at, 1_700_000_200_000);
         assert_eq!(loaded.playlists[2].name, "Mix Amigos");
+        assert_eq!(loaded.playlists[2].last_added_at, 0);
         assert!(loaded.playlists[3].is_discover);
         assert_eq!(loaded.active_playlist_id.as_deref(), Some("pl-2"));
 
@@ -1155,6 +1173,7 @@ mod tests {
             id: "default".into(),
             name: "Cola Principal".into(),
             is_discover: false,
+            last_added_at: 0,
             tracks: vec![sample_track("mig12345678", "Migrated Song")],
         }];
         let bytes = serde_json::to_vec_pretty(&legacy).unwrap();
