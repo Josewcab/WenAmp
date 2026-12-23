@@ -581,8 +581,8 @@ fn clamp_ui_scale(scale: f64) -> f64 {
 struct WindowSnapshot {
     width: f64,
     height: f64,
-    x: i32,
-    y: i32,
+    x: Option<i32>,
+    y: Option<i32>,
     was_pinned: bool,
 }
 
@@ -681,15 +681,14 @@ fn enter_mini_window(
     let inner = window
         .inner_size()
         .map_err(|e| format!("Error leyendo tamaño: {}", e))?;
-    let pos = window
-        .outer_position()
-        .map_err(|e| format!("Error leyendo posición: {}", e))?;
+    // Wayland compositors may decline absolute window coordinates; treat position as optional
+    let pos = window.outer_position().ok();
 
     let snapshot = WindowSnapshot {
         width: (inner.width as f64 / os_scale).max((BASE_MIN_W * target).round()),
         height: (inner.height as f64 / os_scale).max((BASE_MIN_H * target).round()),
-        x: pos.x,
-        y: pos.y,
+        x: pos.map(|p| p.x),
+        y: pos.map(|p| p.y),
         was_pinned,
     };
 
@@ -730,12 +729,14 @@ fn exit_mini_window(
         let _ = window.set_always_on_top(snap.was_pinned);
         let _ = window.set_size(LogicalSize::new(w, h));
 
-        let phys_w = (w * os_scale).round() as i32;
-        let phys_h = (h * os_scale).round() as i32;
-        if is_rect_visible_on_any_monitor(&window, snap.x, snap.y, phys_w, phys_h) {
-            let _ = window.set_position(PhysicalPosition::new(snap.x, snap.y));
-        } else {
-            let _ = window.center();
+        if let (Some(sx), Some(sy)) = (snap.x, snap.y) {
+            let phys_w = (w * os_scale).round() as i32;
+            let phys_h = (h * os_scale).round() as i32;
+            if is_rect_visible_on_any_monitor(&window, sx, sy, phys_w, phys_h) {
+                let _ = window.set_position(PhysicalPosition::new(sx, sy));
+            } else {
+                let _ = window.center();
+            }
         }
     } else {
         let _ = window.set_always_on_top(false);

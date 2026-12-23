@@ -2506,6 +2506,18 @@ body {
   color: var(--danger);
 }
 
+.ctx-item.discover-highlight {
+  color: var(--discover-accent);
+  font-weight: 600;
+  border-left: 2px solid var(--discover-accent);
+  padding-left: 6px;
+}
+
+.ctx-item.discover-highlight:hover:not(:disabled) {
+  background: var(--discover-dim);
+  color: var(--discover-accent);
+}
+
 .ctx-item:disabled {
   opacity: 0.38;
   cursor: default;

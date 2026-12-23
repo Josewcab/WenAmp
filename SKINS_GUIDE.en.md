@@ -15,9 +15,11 @@ WenAmp supports **two customization tiers** with zero rebuilding and 100% preser
 
 | Installation mode | `skins/` folder path |
 |---|---|
-| **Windows Installer (`WenAmp_x64-setup.exe`)** | `%LOCALAPPDATA%\local.wenamp.player\skins\` *(user-writable, no admin needed)* or `skins\` next to the executable |
-| **Portable build** | `<WenAmp folder>\skins\` *(next to `WenAmp.exe`)* |
-| **Development** | `skins\` in the repository root |
+| **Windows Installer** | `%LOCALAPPDATA%\local.wenamp.player\skins\` *(user-writable, no admin needed)* or `skins\` next to the executable |
+| **Linux (`.AppImage` / `.deb`)** | `~/.local/share/local.wenamp.player/skins/` |
+| **macOS (`.dmg` / `.app`)** | `~/Library/Application Support/local.wenamp.player/skins/` |
+| **Portable build** | `<WenAmp folder>/skins/` *(next to the executable)* |
+| **Development** | `skins/` in the repository root |
 
 - **Live detection:** opening the skin dropdown (top-left of WenAmp) automatically re-scans `skins/`. No restart needed.
 - **Display label:**

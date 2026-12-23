@@ -15,9 +15,11 @@ WenAmp admite **dos niveles de personalización** sin recompilar el programa y c
 
 | Modo de uso | Carpeta `skins/` |
 |---|---|
-| **Instalado en Windows (`WenAmp_x64-setup.exe`)** | `%LOCALAPPDATA%\local.wenamp.player\skins\` *(carpeta de usuario, sin permisos de administrador)* o `skins\` junto al ejecutable |
-| **Versión portátil** | `<carpeta de WenAmp>\skins\` *(junto a `WenAmp.exe`)* |
-| **Desarrollo** | `skins\` en la raíz del repositorio |
+| **Instalado en Windows** | `%LOCALAPPDATA%\local.wenamp.player\skins\` *(sin permisos de administrador)* o `skins\` junto al ejecutable |
+| **Linux (`.AppImage` / `.deb`)** | `~/.local/share/local.wenamp.player/skins/` |
+| **macOS (`.dmg` / `.app`)** | `~/Library/Application Support/local.wenamp.player/skins/` |
+| **Versión portátil** | `<carpeta de WenAmp>/skins/` *(junto al ejecutable)* |
+| **Desarrollo** | `skins/` en la raíz del repositorio |
 
 - **Detección en vivo:** al abrir el desplegable de skins (arriba a la izquierda en WenAmp), la app re-escanea `skins/` automáticamente. No hace falta reiniciar.
 - **Nombre visible:**

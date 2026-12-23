@@ -155,7 +155,7 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
                 .map_err(|e| format!("No se pudo preparar directorio '{}': {}", dir.display(), e))?;
         }
 
-        let ytdlp_bin = find_local_ytdlp(&root);
+        let ytdlp_bin = find_local_ytdlp(&root).or_else(find_macos_homebrew_ytdlp);
         let ytdlp_update_dir = root.join("bin").join("yt-dlp");
         let js_runtime = find_local_js_runtime(&root);
         return Ok(ProjectDirs {
@@ -201,7 +201,8 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
         let ytdlp_update_dir = writable_base.join("bin").join("yt-dlp");
         let ytdlp_bin = find_local_ytdlp(&writable_base)
             .or_else(|| find_local_ytdlp(&exe_dir))
-            .or_else(|| find_local_ytdlp(&resource_dir));
+            .or_else(|| find_local_ytdlp(&resource_dir))
+            .or_else(find_macos_homebrew_ytdlp);
         let js_runtime = find_local_js_runtime(&writable_base)
             .or_else(|| find_local_js_runtime(&exe_dir))
             .or_else(|| find_local_js_runtime(&resource_dir));
@@ -234,19 +235,34 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
     }
 }
 
+#[cfg(unix)]
+fn is_executable_file(meta: &fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.is_file() && (meta.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(meta: &fs::Metadata) -> bool {
+    meta.is_file()
+}
+
 fn find_local_js_runtime(root: &Path) -> Option<(String, PathBuf)> {
     let canon_root = fs::canonicalize(root).ok()?;
+    #[cfg(target_os = "windows")]
     let candidates = [
         ("deno", "deno.exe"),
         ("quickjs", "qjs.exe"),
         ("node", "node.exe"),
     ];
+    #[cfg(not(target_os = "windows"))]
+    let candidates = [("deno", "deno"), ("quickjs", "qjs"), ("node", "node")];
+
     for (kind, exe_name) in candidates {
         let candidate = canon_root.join("bin").join("js").join(exe_name);
         let Ok(meta) = fs::symlink_metadata(&candidate) else {
             continue;
         };
-        if meta.file_type().is_symlink() || !meta.is_file() {
+        if meta.file_type().is_symlink() || !is_executable_file(&meta) {
             continue;
         }
         if let Ok(canon_bin) = fs::canonicalize(&candidate) {
@@ -260,17 +276,47 @@ fn find_local_js_runtime(root: &Path) -> Option<(String, PathBuf)> {
 
 fn find_local_ytdlp(root: &Path) -> Option<PathBuf> {
     let canon_root = fs::canonicalize(root).ok()?;
-    let candidate = canon_root.join("bin").join("yt-dlp").join("yt-dlp.exe");
-    let meta = fs::symlink_metadata(&candidate).ok()?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return None;
+    #[cfg(target_os = "windows")]
+    let candidates: &[&str] = &["yt-dlp.exe"];
+    #[cfg(target_os = "macos")]
+    let candidates: &[&str] = &["yt-dlp", "yt-dlp_macos"];
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    let candidates: &[&str] = &["yt-dlp", "yt-dlp_linux", "yt-dlp_linux_aarch64"];
+
+    for name in candidates {
+        let candidate = canon_root.join("bin").join("yt-dlp").join(name);
+        let Ok(meta) = fs::symlink_metadata(&candidate) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !is_executable_file(&meta) {
+            continue;
+        }
+        if let Ok(canon_bin) = fs::canonicalize(&candidate) {
+            if canon_bin.starts_with(&canon_root) {
+                return Some(canon_bin);
+            }
+        }
     }
-    let canon_bin = fs::canonicalize(&candidate).ok()?;
-    if canon_bin.starts_with(&canon_root) {
-        Some(canon_bin)
-    } else {
-        None
+    None
+}
+
+/// macOS Finder/Dock `.app` launches omit Homebrew from PATH; check standard Homebrew prefixes as fallback.
+#[cfg(target_os = "macos")]
+fn find_macos_homebrew_ytdlp() -> Option<PathBuf> {
+    for raw in ["/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"] {
+        let p = PathBuf::from(raw);
+        if let Ok(meta) = fs::metadata(&p) {
+            if is_executable_file(&meta) {
+                return Some(p);
+            }
+        }
     }
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+fn find_macos_homebrew_ytdlp() -> Option<PathBuf> {
+    None
 }
 
 fn default_playlist_format() -> String {

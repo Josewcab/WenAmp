@@ -22,23 +22,25 @@ Construido con **Tauri v2 (Rust)** en el backend y **HTML / CSS / JavaScript pur
 
 ## Uso y compilación
 
-### Requisitos en desarrollo
+### Requisitos en desarrollo (Windows, Linux y macOS)
 * **Node.js** (v20+) y **Rust / Cargo**
-* **`yt-dlp`** (recomendado descomprimir `yt-dlp_win.zip` en `bin/yt-dlp/yt-dlp.exe`; si no existe, usa `yt-dlp` del `PATH` del sistema)
+* **Linux:** `libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev`, `patchelf` y plugins de GStreamer (`gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav`)
+* **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+* **`yt-dlp`:** coloca el binario oficial en `bin/yt-dlp/` (`yt-dlp.exe` en Windows, `yt-dlp` con `chmod +x` en Linux/macOS); si no existe, usa `yt-dlp` del `PATH` (o `/opt/homebrew/bin/yt-dlp` en macOS).
 
 ### Comandos
-```powershell
-# Desarrollo con recarga automática
+```bash
+# Desarrollo con recarga automática (Windows / Linux / macOS)
 npm run dev
 
-# Compilar versión portable autocontenida en dist/WenAmp/WenAmp.exe
-npm run build:portable
-
-# Compilar instalador clásico de Windows (NSIS)
+# Compilar instalador nativo para tu sistema (NSIS en Windows, AppImage/.deb en Linux, .dmg en macOS)
 npm run build
 
-# Ejecutar tests de seguridad del backend Rust
-cd src-tauri; cargo test
+# Compilar versión portable autocontenida en Windows (dist/WenAmp/WenAmp.exe)
+npm run build:portable
+
+# Ejecutar tests de seguridad y ranking del backend Rust
+cd src-tauri && cargo test
 ```
 
 > El script `npm run build:portable` actualiza `dist/WenAmp/WenAmp.exe` y `dist/WenAmp/skins/` **sin borrar** tus playlists (`dist/WenAmp/data/`), archivos locales (`dist/WenAmp/media/`) ni la carpeta `dist/WenAmp/bin/yt-dlp/` ya escaneada por Windows Defender.

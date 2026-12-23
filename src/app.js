@@ -143,6 +143,8 @@
   const UI_SCALE_STEP = 0.1;
   const UI_SCALE_PRESETS = [1.1, 1.2, 1.3, 1.4, 1.5, 1.75, 2.0];
   const DISCOVER_PLAYLIST_ID = "__discover__";
+  const isMacOS = /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || "");
+  const isPrimaryMod = (ev) => (isMacOS ? ev.metaKey || ev.ctrlKey : ev.ctrlKey);
 
   // App State
   const state = {
@@ -3152,7 +3154,7 @@
   }
 
   function handleVolumeWheel(ev) {
-    if (ev.ctrlKey) return;
+    if (ev.ctrlKey || ev.metaKey) return;
     ev.preventDefault();
     const dir = ev.deltaY < 0 ? 1 : -1;
     adjustVolumeBy(dir * 0.05);
@@ -4639,7 +4641,8 @@
       keysWrap.className = "shortcut-keys";
       const kbd = document.createElement("kbd");
       kbd.className = "shortcut-kbd";
-      kbd.textContent = t(kKey);
+      const rawShortcut = t(kKey);
+      kbd.textContent = isMacOS ? rawShortcut.replace(/\bCtrl\b/g, "⌘") : rawShortcut;
       keysWrap.appendChild(kbd);
 
       row.append(desc, keysWrap);
@@ -4924,7 +4927,10 @@
       }
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "ctx-item" + (item.danger ? " danger" : "");
+      btn.className =
+        "ctx-item" +
+        (item.danger ? " danger" : "") +
+        (item.discoverHighlight ? " discover-highlight" : "");
       btn.setAttribute("role", "menuitem");
       if (item.disabled) btn.disabled = true;
 
@@ -5020,13 +5026,13 @@
       { sep: true },
       {
         label: t("ctx.scale_up"),
-        shortcut: "Ctrl++",
+        shortcut: isMacOS ? "⌘+" : "Ctrl++",
         disabled: state.uiScale >= MAX_UI_SCALE - 0.001,
         action: () => applyUiScale(state.uiScale + UI_SCALE_STEP, true),
       },
       {
         label: t("ctx.scale_down"),
-        shortcut: "Ctrl+-",
+        shortcut: isMacOS ? "⌘-" : "Ctrl+-",
         disabled: state.uiScale <= DEFAULT_UI_SCALE + 0.001,
         action: () => applyUiScale(state.uiScale - UI_SCALE_STEP, true),
       },
@@ -5261,6 +5267,7 @@
       items.push({
         label: t("ctx.send_to_pl"),
         keepOpen: true,
+        discoverHighlight: Boolean(pl.isDiscover),
         action: () => showSendToPlaylistMenu(x, y, idx, track),
       });
     }
@@ -5520,21 +5527,22 @@
       hideContextMenu();
     }
     if (activeConfirmResolve || isShortcutsOpen() || isDiscoverModalOpen()) return;
-    if (ev.ctrlKey && (ev.key.toLowerCase() === "p" || ev.key.toLowerCase() === "s")) {
+    const mod = isPrimaryMod(ev);
+    if (mod && (ev.key.toLowerCase() === "p" || ev.key.toLowerCase() === "s")) {
       ev.preventDefault();
       return;
     }
-    if (ev.ctrlKey && (ev.key === "+" || ev.key === "=" || ev.code === "NumpadAdd")) {
+    if (mod && (ev.key === "+" || ev.key === "=" || ev.code === "NumpadAdd")) {
       ev.preventDefault();
       applyUiScale(state.uiScale + UI_SCALE_STEP, true);
       return;
     }
-    if (ev.ctrlKey && (ev.key === "-" || ev.code === "NumpadSubtract")) {
+    if (mod && (ev.key === "-" || ev.code === "NumpadSubtract")) {
       ev.preventDefault();
       applyUiScale(state.uiScale - UI_SCALE_STEP, true);
       return;
     }
-    if (ev.ctrlKey && (ev.key === "0" || ev.code === "Numpad0")) {
+    if (mod && (ev.key === "0" || ev.code === "Numpad0")) {
       ev.preventDefault();
       applyUiScale(DEFAULT_UI_SCALE, true);
       return;
@@ -5542,7 +5550,7 @@
     const activeTag = document.activeElement?.tagName;
     const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA";
 
-    if ((ev.ctrlKey && ev.key.toLowerCase() === "f") || (!isTyping && ev.key.toLowerCase() === "j")) {
+    if ((mod && ev.key.toLowerCase() === "f") || (!isTyping && ev.key.toLowerCase() === "j")) {
       ev.preventDefault();
       toggleFilterBar(true);
       return;
@@ -5556,9 +5564,9 @@
       } else {
         el.btnPause.click();
       }
-    } else if (ev.code === "ArrowRight" && ev.ctrlKey) {
+    } else if (ev.code === "ArrowRight" && mod) {
       el.btnNext.click();
-    } else if (ev.code === "ArrowLeft" && ev.ctrlKey) {
+    } else if (ev.code === "ArrowLeft" && mod) {
       el.btnPrev.click();
     }
   });

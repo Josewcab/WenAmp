@@ -24,23 +24,25 @@ Built with **Tauri v2 (Rust)** on the backend and **pure HTML / CSS / JavaScript
 
 ## Usage & Building
 
-### Development Prerequisites
+### Development Prerequisites (Windows, Linux & macOS)
 * **Node.js** (v20+) and **Rust / Cargo**
-* **`yt-dlp`** (recommended: unzip `yt-dlp_win.zip` into `bin/yt-dlp/yt-dlp.exe`; otherwise falls back to `yt-dlp` on system `PATH`)
+* **Linux:** `libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev`, `patchelf`, and GStreamer plugins (`gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav`)
+* **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+* **`yt-dlp`:** place the official binary in `bin/yt-dlp/` (`yt-dlp.exe` on Windows, executable `yt-dlp` on Linux/macOS); otherwise falls back to `yt-dlp` on `PATH` (or Homebrew's `/opt/homebrew/bin/yt-dlp` on macOS).
 
 ### Commands
-```powershell
-# Development with hot reload
+```bash
+# Development with hot reload (Windows / Linux / macOS)
 npm run dev
 
-# Build self-contained portable package in dist/WenAmp/WenAmp.exe
-npm run build:portable
-
-# Build Windows NSIS installer
+# Build native bundle for your OS (NSIS on Windows, AppImage/.deb on Linux, .dmg on macOS)
 npm run build
 
-# Run Rust backend security tests
-cd src-tauri; cargo test
+# Build self-contained portable package on Windows (dist/WenAmp/WenAmp.exe)
+npm run build:portable
+
+# Run Rust backend security & ranking tests
+cd src-tauri && cargo test
 ```
 
 > `npm run build:portable` updates `dist/WenAmp/WenAmp.exe` and `dist/WenAmp/skins/` **without deleting** your playlists (`dist/WenAmp/data/`), local audio (`dist/WenAmp/media/`), or the already Windows-Defender-scanned `dist/WenAmp/bin/yt-dlp/`.

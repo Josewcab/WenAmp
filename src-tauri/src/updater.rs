@@ -44,7 +44,12 @@ fn platform_asset_name() -> &'static str {
     "yt-dlp_macos"
 }
 
-#[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+fn platform_asset_name() -> &'static str {
+    "yt-dlp_linux_aarch64"
+}
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "macos"), not(all(target_os = "linux", target_arch = "aarch64"))))]
 fn platform_asset_name() -> &'static str {
     "yt-dlp_linux"
 }
