@@ -2252,17 +2252,11 @@ body {
 }
 
 .pl-filter-btn {
-  min-width: 30px;
+  min-width: 28px;
   padding: 0 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-}
-
-.pl-filter-btn.active .btn-led {
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
 }
 
 .pl-bottom-btn {

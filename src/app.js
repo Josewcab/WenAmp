@@ -1424,6 +1424,10 @@
           state.suppressNextClick = false;
           return;
         }
+        if (state.filterQuery.trim() !== "" || !el.filterBar.classList.contains("hidden")) {
+          jumpToTrack(idx);
+          return;
+        }
         playTrackAt(idx);
       });
 
@@ -2145,11 +2149,46 @@
     }
   }
 
-  // Filter / Jump to File
+  // Jump to File (Winamp J action — not a persistent switch)
+  function getMatchingTrackIndices(rawQuery) {
+    const q = (rawQuery || "").trim().toLowerCase();
+    const pl = getActivePlaylist();
+    if (!q || !pl) return [];
+    const matches = [];
+    pl.tracks.forEach((track, idx) => {
+      if (
+        (track.title || "").toLowerCase().includes(q) ||
+        (track.artist || "").toLowerCase().includes(q)
+      ) {
+        matches.push(idx);
+      }
+    });
+    return matches;
+  }
+
+  function jumpToTrack(idx) {
+    const pl = getActivePlaylist();
+    if (!pl || idx < 0 || idx >= pl.tracks.length) return;
+    el.filterBar.classList.add("hidden");
+    state.filterQuery = "";
+    el.filterInput.value = "";
+    renderTrackList();
+    // Scroll directly to the jumped track's true position in the full playlist
+    requestAnimationFrame(() => {
+      const row = el.trackList?.querySelector(`.track-item[data-index="${idx}"]`);
+      if (row) {
+        row.scrollIntoView({ block: "center", behavior: "smooth" });
+        row.classList.add("track-landed");
+        setTimeout(() => row.classList.remove("track-landed"), 360);
+      }
+    });
+    // Preserves active shuffle cycle, visited marks, and upcoming randomized order
+    playTrackAt(idx, pl.id);
+  }
+
   function toggleFilterBar(forceOpen = null) {
     const willOpen = forceOpen !== null ? forceOpen : el.filterBar.classList.contains("hidden");
     el.filterBar.classList.toggle("hidden", !willOpen);
-    el.btnFilterToggle.classList.toggle("active", willOpen);
     if (willOpen) {
       el.filterInput.focus();
       el.filterInput.select();
@@ -3100,6 +3139,12 @@
     if (ev.key === "Escape") {
       ev.preventDefault();
       toggleFilterBar(false);
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      const matches = getMatchingTrackIndices(el.filterInput.value);
+      if (matches.length === 1) {
+        jumpToTrack(matches[0]);
+      }
     }
   });
 
