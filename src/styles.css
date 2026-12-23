@@ -46,6 +46,10 @@
   --tab-active-bg: var(--surface-elev);
   --tab-border: var(--border);
   --tab-active-accent: rgba(59, 228, 156, 0.65);
+  --discover-accent: #f28c38;
+  --discover-dim: rgba(242, 140, 56, 0.16);
+  --discover-border: rgba(242, 140, 56, 0.52);
+  --discover-tab-accent: rgba(242, 140, 56, 0.8);
   --search-glow-border: color-mix(in srgb, var(--accent) 52%, var(--border));
   --search-glow-outer: color-mix(in srgb, var(--accent) 24%, transparent);
   --search-glow-inner: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -791,6 +795,18 @@ body {
 
 .led-btn:hover {
   filter: brightness(1.1);
+}
+
+.led-btn:disabled,
+.led-btn.is-disabled {
+  opacity: 0.42;
+  filter: grayscale(0.85);
+  cursor: not-allowed;
+}
+
+.led-btn:disabled:hover,
+.led-btn.is-disabled:hover {
+  filter: grayscale(0.85);
 }
 
 .btn-led {
@@ -1599,6 +1615,54 @@ body {
   z-index: 1;
 }
 
+.pl-tab.is-discover {
+  border-top: 2px solid color-mix(in srgb, var(--discover-accent) 46%, transparent);
+}
+
+.pl-tab.is-discover.active {
+  border-top: 2px solid var(--discover-tab-accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 0 8px var(--discover-dim);
+}
+
+.pl-tab-discover-glyph {
+  width: 11px;
+  height: 11px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.discover-flame-svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 0 3px var(--discover-dim));
+}
+
+.discover-flame-header {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.discover-flame-svg .flame-outer {
+  fill: color-mix(in srgb, var(--discover-accent) 82%, #d93814);
+}
+
+.discover-flame-svg .flame-mid {
+  fill: color-mix(in srgb, var(--discover-accent) 78%, #ffb732);
+}
+
+.discover-flame-svg .flame-core {
+  fill: color-mix(in srgb, var(--discover-accent) 26%, #ffe680);
+}
+
+.pl-tab.is-discover.is-playing .pl-tab-count {
+  color: var(--discover-accent);
+}
+
 .pl-tab-name {
   white-space: nowrap;
   overflow: hidden;
@@ -1669,6 +1733,37 @@ body {
   color: var(--accent);
   border-color: var(--accent);
   background: var(--accent-dim);
+}
+
+.pl-tab-discover {
+  width: 22px;
+  height: 22px;
+  margin-bottom: 2px;
+  border-radius: 4px;
+  border: 1px solid var(--discover-border);
+  background: var(--discover-dim);
+  color: var(--discover-accent);
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: filter 0.14s, box-shadow 0.14s, transform 0.08s;
+}
+
+.pl-tab-discover svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.pl-tab-discover:hover {
+  filter: brightness(1.16);
+  box-shadow: 0 0 8px var(--discover-dim);
+}
+
+.pl-tab-discover:active {
+  transform: scale(0.92);
 }
 
 .pl-tab-actions {
@@ -2488,6 +2583,176 @@ body {
   border-color: var(--danger-btn-lo);
   border-top-color: var(--danger-btn-hi);
   border-left-color: var(--danger-btn-hi);
+}
+
+/* Discover Mode Seed Picker Modal */
+.discover-card {
+  max-width: 344px;
+  border-color: var(--discover-border);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.7),
+    0 0 14px var(--discover-dim),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.discover-header {
+  justify-content: space-between;
+}
+
+.discover-header-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.discover-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--discover-accent);
+  box-shadow: 0 0 7px var(--discover-accent);
+  flex-shrink: 0;
+}
+
+.discover-subtitle {
+  padding: 9px 11px 6px;
+  font-size: 11px;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.discover-form {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px 8px;
+}
+
+.discover-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--lcd-bg);
+  color: var(--text);
+  border: 1px solid var(--discover-border);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  outline: none;
+  user-select: text;
+}
+
+.discover-input:focus {
+  border-color: var(--discover-accent);
+  box-shadow: 0 0 0 2px var(--discover-dim);
+}
+
+.discover-go-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--discover-border);
+  background: var(--discover-dim);
+  color: var(--discover-accent);
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: filter 0.14s, transform 0.08s;
+}
+
+.discover-go-btn:hover:not(:disabled) {
+  filter: brightness(1.16);
+}
+
+.discover-go-btn:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+.discover-go-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.discover-results {
+  list-style: none;
+  margin: 0 11px 8px;
+  padding: 4px;
+  max-height: 204px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--pl-bg);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 1px);
+}
+
+.discover-results.hidden {
+  display: none;
+}
+
+.discover-results::-webkit-scrollbar {
+  width: 6px;
+}
+
+.discover-results::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 2px;
+}
+
+.discover-pick-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  border-left: 2px solid transparent;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.discover-pick-item.is-official {
+  border-left-color: var(--discover-accent);
+  background: var(--discover-dim);
+}
+
+.discover-pick-item:hover {
+  background: color-mix(in srgb, var(--discover-accent) 14%, rgba(255, 255, 255, 0.04));
+  border-color: var(--discover-border);
+}
+
+.discover-empty {
+  margin: 0 11px 8px;
+  padding: 12px 10px;
+  text-align: center;
+  background: var(--pl-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.discover-empty.hidden {
+  display: none;
+}
+
+.discover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 11px 9px;
+  border-top: 1px solid var(--border);
+}
+
+.discover-hint {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-muted);
 }
 
 /* Keyboard Shortcuts Popup (opened by clicking WenAmp logo) */

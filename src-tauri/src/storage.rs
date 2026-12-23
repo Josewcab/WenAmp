@@ -26,6 +26,8 @@ pub struct ProjectDirs {
 pub struct SavedPlaylist {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub is_discover: bool,
     pub tracks: Vec<TrackItem>,
 }
 
@@ -105,6 +107,7 @@ impl Default for SavedState {
             playlists: vec![SavedPlaylist {
                 id: "default".to_string(),
                 name: "Playlist 1".to_string(),
+                is_discover: false,
                 tracks: vec![],
             }],
             active_playlist_id: Some("default".to_string()),

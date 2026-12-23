@@ -45,6 +45,10 @@
   --tab-active-bg: #fbfaf7;
   --tab-border: #cdc6b8;
   --tab-active-accent: rgba(217, 72, 59, 0.68);
+  --discover-accent: #d96b1f;
+  --discover-dim: rgba(217, 107, 31, 0.14);
+  --discover-border: rgba(217, 107, 31, 0.5);
+  --discover-tab-accent: rgba(217, 107, 31, 0.85);
   --search-glow-border: rgba(217, 72, 59, 0.48);
   --search-glow-outer: rgba(217, 72, 59, 0.16);
   --search-glow-inner: rgba(217, 72, 59, 0.08);

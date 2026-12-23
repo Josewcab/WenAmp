@@ -45,6 +45,10 @@
   --tab-active-bg: #2d2922;
   --tab-border: #423c33;
   --tab-active-accent: rgba(245, 166, 35, 0.66);
+  --discover-accent: #ff7034;
+  --discover-dim: rgba(255, 112, 52, 0.18);
+  --discover-border: rgba(255, 112, 52, 0.56);
+  --discover-tab-accent: rgba(255, 112, 52, 0.88);
   --ctrl-inset-hi: rgba(255, 232, 185, 0.14);
   --ctrl-inset-lo: rgba(0, 0, 0, 0.55);
   --ctrl-icon-fill: #cbb792;

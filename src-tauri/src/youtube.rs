@@ -12,6 +12,7 @@ use url::Url;
 
 const INNERTUBE_BROWSE_URL: &str = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false";
 const INNERTUBE_SEARCH_URL: &str = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
+const INNERTUBE_NEXT_URL: &str = "https://www.youtube.com/youtubei/v1/next?prettyPrint=false";
 const INNERTUBE_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const SEARCH_CACHE_CAPACITY: usize = 15;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -1193,6 +1194,554 @@ pub async fn fast_search_youtube(
     }
 }
 
+#[derive(Debug, Clone)]
+struct RelatedRawHit {
+    id: String,
+    title: String,
+    channel: String,
+    duration: Option<f64>,
+    is_live: bool,
+    is_topic_channel: bool,
+    is_verified_artist: bool,
+    view_count: Option<u64>,
+    from_mix: bool,
+    from_sidebar: bool,
+    mix_rank: usize,
+}
+
+/// Parses localized YouTube view count strings ("45 M de visualizaciones", "1.2M views",
+/// "340 K vistas", "12,345 views", "850 views") into an approximate integer count.
+pub fn parse_view_count_text(raw: &str) -> Option<u64> {
+    let lower = raw.trim().to_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    // Extract the leading numeric token (digits with optional decimal/thousands separators)
+    let mut num_buf = String::new();
+    let mut after_num = "";
+    let mut started = false;
+    for (idx, ch) in lower.char_indices() {
+        if ch.is_ascii_digit() {
+            started = true;
+            num_buf.push(ch);
+        } else if started && matches!(ch, '.' | ',' | '\u{00a0}') {
+            num_buf.push(ch);
+        } else if started {
+            after_num = &lower[idx..];
+            break;
+        }
+    }
+    if num_buf.is_empty() {
+        return None;
+    }
+
+    let suffix_word = after_num
+        .trim_start()
+        .split(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or("");
+
+    let multiplier: f64 = match suffix_word {
+        "b" | "bn" | "mm" => 1_000_000_000.0,
+        "m" | "mln" | "mio" => 1_000_000.0,
+        "k" | "mil" | "tsd" => 1_000.0,
+        _ => 1.0,
+    };
+
+    let cleaned = num_buf.replace('\u{00a0}', "");
+    let value: f64 = if multiplier > 1.0 {
+        cleaned.replace(',', ".").parse::<f64>().ok()?
+    } else {
+        // Plain integer with thousands separators like "12,345" or "12.345"
+        let digits_only: String = cleaned.chars().filter(|c| c.is_ascii_digit()).collect();
+        digits_only.parse::<f64>().ok()?
+    };
+
+    let result = (value * multiplier).round();
+    if result.is_finite() && result >= 0.0 {
+        Some(result as u64)
+    } else {
+        None
+    }
+}
+
+/// Rejects typical non-music / low-quality upload noise from Discover recommendations.
+pub fn is_non_music_junk_title(title: &str, allow_long_form: bool) -> bool {
+    let lower = title.to_lowercase();
+    const JUNK_PHRASES: &[&str] = &[
+        "reaction",
+        "reacción",
+        "reaccion",
+        "tutorial",
+        "karaoke",
+        "how to play",
+        "guitar lesson",
+        "piano lesson",
+        "drum lesson",
+        "vocal coach",
+        "behind the scenes",
+        "making of",
+        "interview",
+        "entrevista",
+        "album review",
+        "track review",
+        "top 10",
+        "top 20",
+        "full album",
+        "álbum completo",
+        "album completo",
+        "1 hour",
+        "1 hora",
+        "2 hours",
+        "3 hours",
+        "10 hours",
+        "sped up",
+        "speed up",
+        "slowed + reverb",
+        "slowed and reverb",
+        "nightcore",
+        "8d audio",
+        "8d music",
+        "megamix",
+        "nonstop mix",
+        "non-stop mix",
+        "playlist mix",
+    ];
+    if JUNK_PHRASES.iter().any(|p| lower.contains(p)) {
+        return true;
+    }
+    if !allow_long_form && (lower.contains("podcast") || lower.contains("audiobook")) {
+        return true;
+    }
+    false
+}
+
+fn normalized_title_key(title: &str) -> String {
+    clean_music_title(title)
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn artist_diversity_key(channel: &str, title: &str) -> String {
+    let clean_chan = strip_topic_suffix(channel)
+        .to_lowercase()
+        .replace("vevo", "")
+        .replace("official", "")
+        .trim()
+        .to_string();
+    // If the title follows "Artist - Song", prefer the artist prefix when channel looks generic
+    if let Some((lead, _)) = title.split_once(" - ") {
+        let lead_clean = lead
+            .to_lowercase()
+            .replace("official", "")
+            .trim()
+            .to_string();
+        if !lead_clean.is_empty()
+            && lead_clean.len() <= 40
+            && !is_topic_channel_name(channel)
+            && !clean_chan.contains(&lead_clean)
+        {
+            return lead_clean;
+        }
+    }
+    clean_chan
+}
+
+fn collect_next_renderers(
+    val: &Value,
+    mix_hits: &mut Vec<RelatedRawHit>,
+    sidebar_hits: &mut Vec<RelatedRawHit>,
+) {
+    match val {
+        Value::Object(map) => {
+            if let Some(renderer) = map
+                .get("playlistPanelVideoRenderer")
+                .and_then(|v| v.as_object())
+            {
+                if let Some(vid) = renderer.get("videoId").and_then(|v| v.as_str()) {
+                    if is_valid_id(vid, 16) {
+                        let title = extract_yt_text(renderer.get("title")).unwrap_or_default();
+                        if !title.is_empty()
+                            && title != "[Deleted video]"
+                            && title != "[Private video]"
+                        {
+                            let channel = extract_yt_text(renderer.get("shortBylineText"))
+                                .or_else(|| extract_yt_text(renderer.get("longBylineText")))
+                                .unwrap_or_else(|| "YouTube".to_string());
+                            let duration = extract_yt_text(renderer.get("lengthText"))
+                                .and_then(|t| parse_duration_text(&t));
+                            let is_live = duration.is_none()
+                                && renderer
+                                    .get("badges")
+                                    .and_then(|v| v.as_array())
+                                    .map(|arr| {
+                                        arr.iter().any(|b| {
+                                            b.pointer("/metadataBadgeRenderer/style")
+                                                .and_then(|s| s.as_str())
+                                                .unwrap_or("")
+                                                .contains("LIVE")
+                                        })
+                                    })
+                                    .unwrap_or(false);
+                            let is_topic_channel = is_topic_channel_name(&channel);
+                            let rank = mix_hits.len();
+                            mix_hits.push(RelatedRawHit {
+                                id: vid.to_string(),
+                                title,
+                                channel,
+                                duration,
+                                is_live,
+                                is_topic_channel,
+                                is_verified_artist: false,
+                                view_count: None,
+                                from_mix: true,
+                                from_sidebar: false,
+                                mix_rank: rank,
+                            });
+                        }
+                    }
+                }
+            }
+
+            if let Some(renderer) = map.get("compactVideoRenderer").and_then(|v| v.as_object()) {
+                if let Some(vid) = renderer.get("videoId").and_then(|v| v.as_str()) {
+                    if is_valid_id(vid, 16) {
+                        let title = extract_yt_text(renderer.get("title")).unwrap_or_default();
+                        if !title.is_empty()
+                            && title != "[Deleted video]"
+                            && title != "[Private video]"
+                        {
+                            let channel = extract_yt_text(renderer.get("longBylineText"))
+                                .or_else(|| extract_yt_text(renderer.get("shortBylineText")))
+                                .unwrap_or_else(|| "YouTube".to_string());
+                            let duration = extract_yt_text(renderer.get("lengthText"))
+                                .and_then(|t| parse_duration_text(&t));
+                            let view_count = extract_yt_text(renderer.get("viewCountText"))
+                                .or_else(|| extract_yt_text(renderer.get("shortViewCountText")))
+                                .and_then(|t| parse_view_count_text(&t));
+                            let is_verified_artist = renderer
+                                .get("ownerBadges")
+                                .and_then(|v| v.as_array())
+                                .map(|arr| {
+                                    arr.iter().any(|b| {
+                                        let style = b
+                                            .pointer("/metadataBadgeRenderer/style")
+                                            .and_then(|s| s.as_str())
+                                            .unwrap_or("");
+                                        let icon = b
+                                            .pointer("/metadataBadgeRenderer/icon/iconType")
+                                            .and_then(|s| s.as_str())
+                                            .unwrap_or("");
+                                        style == "BADGE_STYLE_TYPE_VERIFIED_ARTIST"
+                                            || icon == "OFFICIAL_ARTIST_BADGE"
+                                    })
+                                })
+                                .unwrap_or(false);
+                            let is_live = duration.is_none()
+                                && renderer
+                                    .get("badges")
+                                    .and_then(|v| v.as_array())
+                                    .map(|arr| {
+                                        arr.iter().any(|b| {
+                                            b.pointer("/metadataBadgeRenderer/style")
+                                                .and_then(|s| s.as_str())
+                                                .unwrap_or("")
+                                                .contains("LIVE")
+                                        })
+                                    })
+                                    .unwrap_or(false);
+                            let is_topic_channel = is_topic_channel_name(&channel);
+                            sidebar_hits.push(RelatedRawHit {
+                                id: vid.to_string(),
+                                title,
+                                channel,
+                                duration,
+                                is_live,
+                                is_topic_channel,
+                                is_verified_artist,
+                                view_count,
+                                from_mix: false,
+                                from_sidebar: true,
+                                mix_rank: 999,
+                            });
+                        }
+                    }
+                }
+            }
+
+            for v in map.values() {
+                collect_next_renderers(v, mix_hits, sidebar_hits);
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                collect_next_renderers(item, mix_hits, sidebar_hits);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn curate_related_tracks(
+    seed_id: &str,
+    seed_duration: Option<f64>,
+    recent_artists: &[String],
+    exclude_ids: &HashSet<String>,
+    exclude_titles: &HashSet<String>,
+    mix_hits: Vec<RelatedRawHit>,
+    sidebar_hits: Vec<RelatedRawHit>,
+    limit: usize,
+) -> Vec<SearchResultItem> {
+    let allow_long_form = seed_duration.map(|d| d > 600.0).unwrap_or(false);
+    let min_dur = 90.0_f64;
+    let max_dur = if allow_long_form {
+        (seed_duration.unwrap_or(900.0) * 2.5).max(3600.0)
+    } else {
+        600.0_f64
+    };
+
+    // Merge mix + sidebar hits by videoId (keeping Mix affinity + Sidebar view counts/badges)
+    let mut merged: HashMap<String, RelatedRawHit> = HashMap::new();
+    for hit in mix_hits {
+        merged.entry(hit.id.clone()).or_insert(hit);
+    }
+    for hit in sidebar_hits {
+        if let Some(existing) = merged.get_mut(&hit.id) {
+            existing.from_sidebar = true;
+            if existing.view_count.is_none() {
+                existing.view_count = hit.view_count;
+            }
+            if hit.is_verified_artist {
+                existing.is_verified_artist = true;
+            }
+            if existing.duration.is_none() {
+                existing.duration = hit.duration;
+            }
+        } else {
+            merged.insert(hit.id.clone(), hit);
+        }
+    }
+
+    let mut scored: Vec<(i32, RelatedRawHit)> = Vec::new();
+    for hit in merged.into_values() {
+        if hit.id == seed_id || exclude_ids.contains(&hit.id) {
+            continue;
+        }
+        if hit.is_live {
+            continue;
+        }
+        if is_non_music_junk_title(&hit.title, allow_long_form) {
+            continue;
+        }
+        if let Some(dur) = hit.duration {
+            if dur < min_dur || dur > max_dur {
+                continue;
+            }
+        }
+        let norm_t = normalized_title_key(&hit.title);
+        if norm_t.is_empty() || exclude_titles.contains(&norm_t) {
+            continue;
+        }
+
+        let mut score: i32 = 0;
+        if hit.from_mix {
+            score += 90 - (hit.mix_rank.min(25) as i32) * 2;
+        } else {
+            score += 40;
+        }
+        if hit.from_mix && hit.from_sidebar {
+            score += 20;
+        }
+        if hit.is_topic_channel {
+            score += 35;
+        }
+        if hit.is_verified_artist {
+            score += 25;
+        }
+        if let Some(views) = hit.view_count {
+            if views >= 1_000_000 {
+                score += 22;
+            } else if views >= 100_000 {
+                score += 12;
+            } else if views < 5_000 && !hit.is_topic_channel && !hit.is_verified_artist {
+                score -= 45;
+            }
+        }
+        scored.push((score, hit));
+    }
+
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.mix_rank.cmp(&b.1.mix_rank)));
+
+    // Deduplicate candidate titles before greedy artist-cooldown scheduling
+    let mut unique_pool: Vec<RelatedRawHit> = Vec::with_capacity(scored.len());
+    let mut used_titles: HashSet<String> = HashSet::new();
+    for (_, hit) in scored {
+        let norm_t = normalized_title_key(&hit.title);
+        if used_titles.insert(norm_t) {
+            unique_pool.push(hit);
+        }
+    }
+
+    // Artist cooldown scheduling: require at least 2 tracks by other artists before repeating an artist
+    // (including the seed track and recent tracks already at the tail of the Discover list).
+    let mut selected: Vec<SearchResultItem> = Vec::with_capacity(limit);
+    let mut recent_window: Vec<String> = recent_artists
+        .iter()
+        .map(|a| artist_diversity_key(a, ""))
+        .filter(|a| !a.is_empty())
+        .collect();
+    if recent_window.len() > 2 {
+        recent_window = recent_window.split_off(recent_window.len() - 2);
+    }
+
+    let push_item = |hit: &RelatedRawHit, out: &mut Vec<SearchResultItem>| {
+        let is_official = !hit.is_live
+            && (hit.is_topic_channel
+                || (hit.is_verified_artist && is_official_audio_title(&hit.title)));
+        out.push(SearchResultItem {
+            id: hit.id.clone(),
+            title: clean_music_title(&hit.title),
+            artist: hit.channel.clone(),
+            duration: hit.duration,
+            source: "remote".to_string(),
+            target: format!("https://www.youtube.com/watch?v={}", hit.id),
+            is_official_audio: is_official,
+            is_live: hit.is_live,
+        });
+    };
+
+    while selected.len() < limit && !unique_pool.is_empty() {
+        // First try strict 2-song cooldown, then 1-song cooldown, then best remaining only if unavoidable
+        let pick_idx = unique_pool
+            .iter()
+            .position(|h| {
+                let k = artist_diversity_key(&h.channel, &h.title);
+                k.is_empty() || !recent_window.iter().any(|r| r == &k)
+            })
+            .or_else(|| {
+                let last = recent_window.last().map(|s| s.as_str()).unwrap_or("");
+                unique_pool.iter().position(|h| {
+                    let k = artist_diversity_key(&h.channel, &h.title);
+                    k.is_empty() || k != last
+                })
+            })
+            .unwrap_or(0);
+
+        let chosen = unique_pool.remove(pick_idx);
+        let akey = artist_diversity_key(&chosen.channel, &chosen.title);
+        if !akey.is_empty() {
+            recent_window.push(akey);
+            if recent_window.len() > 2 {
+                recent_window.remove(0);
+            }
+        }
+        push_item(&chosen, &mut selected);
+    }
+
+    selected
+}
+
+/// Fast native YouTube Radio Mix + Related discovery (~300-450 ms) via InnerTube /next.
+pub async fn fetch_related_music(
+    seed_video_id: &str,
+    seed_duration: Option<f64>,
+    recent_artists: &[String],
+    exclude_ids: &[String],
+    exclude_titles: &[String],
+    limit: usize,
+    proxy: &ProxyState,
+    perf: &PerfLogger,
+) -> Option<Vec<SearchResultItem>> {
+    let seed_id = seed_video_id.trim();
+    if !is_valid_id(seed_id, 16) {
+        return None;
+    }
+
+    let t0 = Instant::now();
+    let endpoint = Url::parse(INNERTUBE_NEXT_URL).ok()?;
+    if proxy.verify_host_public(&endpoint).await.is_err() {
+        return None;
+    }
+
+    let body = json!({
+        "videoId": seed_id,
+        "playlistId": format!("RD{}", seed_id),
+        "context": {
+            "client": web_browse_context()
+        }
+    });
+    let body_bytes = serde_json::to_vec(&body).ok()?;
+
+    let resp = tokio::time::timeout(
+        SEARCH_HTTP_TIMEOUT,
+        proxy
+            .http_client()
+            .post(INNERTUBE_NEXT_URL)
+            .header("User-Agent", INNERTUBE_UA)
+            .header("Content-Type", "application/json")
+            .header("Origin", "https://www.youtube.com")
+            .body(body_bytes)
+            .send(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+
+    if !resp.status().is_success() {
+        return None;
+    }
+
+    let resp_bytes = tokio::time::timeout(SEARCH_HTTP_TIMEOUT, resp.bytes())
+        .await
+        .ok()?
+        .ok()?;
+    let json: Value = serde_json::from_slice(&resp_bytes).ok()?;
+
+    let mut mix_hits = Vec::new();
+    let mut sidebar_hits = Vec::new();
+    collect_next_renderers(&json, &mut mix_hits, &mut sidebar_hits);
+
+    let excl_ids: HashSet<String> = exclude_ids.iter().cloned().collect();
+    let excl_titles: HashSet<String> = exclude_titles
+        .iter()
+        .map(|s| normalized_title_key(s))
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let safe_limit = limit.clamp(2, 20);
+    let curated = curate_related_tracks(
+        seed_id,
+        seed_duration,
+        recent_artists,
+        &excl_ids,
+        &excl_titles,
+        mix_hits,
+        sidebar_hits,
+        safe_limit,
+    );
+
+    perf.log(
+        "yt.native.discover",
+        &format!(
+            "seed={} results={} ms={}",
+            seed_id,
+            curated.len(),
+            t0.elapsed().as_millis()
+        ),
+    );
+
+    if curated.is_empty() {
+        None
+    } else {
+        Some(curated)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1366,5 +1915,129 @@ mod tests {
         assert!(picked_ids.contains(&"clean111111"));
         assert!(picked_ids.contains(&"limp1111111"));
         assert!(!picked_ids.contains(&"outro111111"));
+    }
+
+    #[test]
+    fn parses_localized_view_counts() {
+        assert_eq!(parse_view_count_text("45 M de visualizaciones"), Some(45_000_000));
+        assert_eq!(parse_view_count_text("1.2M views"), Some(1_200_000));
+        assert_eq!(parse_view_count_text("340 K vistas"), Some(340_000));
+        assert_eq!(parse_view_count_text("12,345 views"), Some(12_345));
+        assert_eq!(parse_view_count_text("850 visualizaciones"), Some(850));
+    }
+
+    #[test]
+    fn filters_non_music_junk_and_enforces_discover_quality_and_diversity() {
+        let mix = vec![
+            RelatedRawHit {
+                id: "seed0000000".into(),
+                title: "Seed Song".into(),
+                channel: "BandA - Topic".into(),
+                duration: Some(220.0),
+                is_live: false,
+                is_topic_channel: true,
+                is_verified_artist: false,
+                view_count: None,
+                from_mix: true,
+                from_sidebar: false,
+                mix_rank: 0,
+            },
+            RelatedRawHit {
+                id: "junk1111111".into(),
+                title: "BandA - Song REACTION & Review".into(),
+                channel: "ReactorGuy".into(),
+                duration: Some(300.0),
+                is_live: false,
+                is_topic_channel: false,
+                is_verified_artist: false,
+                view_count: Some(500_000),
+                from_mix: true,
+                from_sidebar: false,
+                mix_rank: 1,
+            },
+            RelatedRawHit {
+                id: "long1111111".into(),
+                title: "1 Hour Classic Rock Mix".into(),
+                channel: "MixChannel".into(),
+                duration: Some(3600.0),
+                is_live: false,
+                is_topic_channel: false,
+                is_verified_artist: false,
+                view_count: Some(2_000_000),
+                from_mix: true,
+                from_sidebar: false,
+                mix_rank: 2,
+            },
+            RelatedRawHit {
+                id: "good1111111".into(),
+                title: "Great Song One (Lyrics)".into(),
+                channel: "BandB - Topic".into(),
+                duration: Some(240.0),
+                is_live: false,
+                is_topic_channel: true,
+                is_verified_artist: false,
+                view_count: None,
+                from_mix: true,
+                from_sidebar: false,
+                mix_rank: 3,
+            },
+            RelatedRawHit {
+                id: "good2222222".into(),
+                title: "Another Song By BandB".into(),
+                channel: "BandB - Topic".into(),
+                duration: Some(215.0),
+                is_live: false,
+                is_topic_channel: true,
+                is_verified_artist: false,
+                view_count: None,
+                from_mix: true,
+                from_sidebar: false,
+                mix_rank: 4,
+            },
+            RelatedRawHit {
+                id: "good4444444".into(),
+                title: "BandA Second Song".into(),
+                channel: "BandA - Topic".into(),
+                duration: Some(230.0),
+                is_live: false,
+                is_topic_channel: true,
+                is_verified_artist: false,
+                view_count: None,
+                from_mix: true,
+                from_sidebar: false,
+                mix_rank: 1,
+            },
+            RelatedRawHit {
+                id: "good3333333".into(),
+                title: "Great Song Two".into(),
+                channel: "BandC - Topic".into(),
+                duration: Some(250.0),
+                is_live: false,
+                is_topic_channel: true,
+                is_verified_artist: false,
+                view_count: None,
+                from_mix: true,
+                from_sidebar: false,
+                mix_rank: 5,
+            },
+        ];
+
+        // Seed is BandA: BandA cannot reappear until at least 2 tracks by other artists (BandB, BandC)
+        let recent = vec!["BandA - Topic".to_string()];
+        let res = curate_related_tracks(
+            "seed0000000",
+            Some(220.0),
+            &recent,
+            &HashSet::new(),
+            &HashSet::new(),
+            mix,
+            vec![],
+            4,
+        );
+        assert_eq!(res.len(), 4);
+        assert_eq!(res[0].id, "good1111111"); // BandB
+        assert_eq!(res[1].id, "good3333333"); // BandC
+        assert_eq!(res[2].id, "good4444444"); // BandA allowed now (2 songs after seed BandA!)
+        assert_eq!(res[3].id, "good2222222"); // BandB allowed now (2 songs after res[0] BandB!)
     }
 }

@@ -860,3 +860,123 @@ pub async fn search_youtube_fallback(
     );
     Ok(items)
 }
+
+/// Fallback related tracks via yt-dlp YouTube Radio Mix (list=RD<id>) if InnerTube /next fails.
+pub async fn fetch_related_fallback(
+    seed_video_id: &str,
+    exclude_ids: &[String],
+    limit: usize,
+    ytdlp_bin: Option<&Path>,
+    js_runtime: Option<&(String, PathBuf)>,
+    perf: &PerfLogger,
+) -> Result<Vec<crate::youtube::SearchResultItem>, String> {
+    if !is_valid_yt_id(seed_video_id) {
+        return Err("ID de vídeo semilla no válido.".to_string());
+    }
+    let t0 = Instant::now();
+    let mix_url = format!(
+        "https://www.youtube.com/watch?v={}&list=RD{}",
+        seed_video_id, seed_video_id
+    );
+    let mut cmd = new_ytdlp_command(ytdlp_bin);
+    cmd.args([
+        "--ignore-config",
+        "--no-cache-dir",
+        "--no-warnings",
+        "--force-ipv4",
+    ]);
+    apply_profile_args(&mut cmd, EXTRACTION_PROFILES[0], js_runtime);
+    cmd.args([
+        "--socket-timeout",
+        "10",
+        "--flat-playlist",
+        "--playlist-end",
+        "18",
+        "--extractor-args",
+        "youtube:player_skip=configs,webpage",
+        "--dump-single-json",
+        "--",
+    ])
+    .arg(&mix_url);
+
+    let output = timeout(Duration::from_secs(20), cmd.output())
+        .await
+        .map_err(|_| "Tiempo de espera agotado buscando relacionadas.".to_string())?
+        .map_err(|e| format!("Error ejecutando yt-dlp: {}", e))?;
+
+    if !output.status.success() {
+        let stderr = collect_stderr(&output.stderr);
+        let first = stderr.split(" | ").next().unwrap_or("Error en relacionadas.");
+        perf.log(
+            "ytdlp.discover_fallback.error",
+            &format!("ms={} err={}", t0.elapsed().as_millis(), first),
+        );
+        return Err(format!("No se pudieron obtener canciones relacionadas: {}", first));
+    }
+
+    let json: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| "Respuesta de Mix no válida.".to_string())?;
+    let excl: HashSet<&str> = exclude_ids.iter().map(|s| s.as_str()).collect();
+    let safe_limit = limit.clamp(2, 16);
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+
+    if let Some(entries) = json.get("entries").and_then(|v| v.as_array()) {
+        for entry in entries {
+            let Some(id) = entry.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if id == seed_video_id
+                || excl.contains(id)
+                || !is_valid_yt_id(id)
+                || !seen.insert(id.to_string())
+            {
+                continue;
+            }
+            let raw_title = entry.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if raw_title.is_empty()
+                || raw_title == "[Deleted video]"
+                || raw_title == "[Private video]"
+                || crate::youtube::is_non_music_junk_title(raw_title, false)
+            {
+                continue;
+            }
+            let duration = entry.get("duration").and_then(|v| v.as_f64());
+            if let Some(d) = duration {
+                if !(90.0..=600.0).contains(&d) {
+                    continue;
+                }
+            }
+            let artist = entry
+                .get("uploader")
+                .or_else(|| entry.get("channel"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("YouTube")
+                .trim()
+                .to_string();
+            let lower_artist = artist.to_lowercase();
+            let is_official_audio =
+                lower_artist.ends_with(" - topic") || lower_artist.ends_with(" - tema");
+
+            items.push(crate::youtube::SearchResultItem {
+                id: id.to_string(),
+                title: crate::youtube::clean_music_title(raw_title),
+                artist,
+                duration,
+                source: "remote".to_string(),
+                target: format!("https://www.youtube.com/watch?v={}", id),
+                is_official_audio,
+                is_live: false,
+            });
+            if items.len() >= safe_limit {
+                break;
+            }
+        }
+    }
+
+    perf.log(
+        "ytdlp.discover_fallback.ok",
+        &format!("results={} ms={}", items.len(), t0.elapsed().as_millis()),
+    );
+    Ok(items)
+}

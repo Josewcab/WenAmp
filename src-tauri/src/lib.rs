@@ -309,6 +309,45 @@ fn cancel_search(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+async fn discover_related(
+    state: State<'_, AppState>,
+    seed_video_id: String,
+    seed_duration: Option<f64>,
+    recent_artists: Option<Vec<String>>,
+    exclude_ids: Vec<String>,
+    exclude_titles: Vec<String>,
+    limit: Option<usize>,
+) -> Result<Vec<SearchResultItem>, String> {
+    let target_limit = limit.unwrap_or(12).clamp(2, 20);
+    let recent = recent_artists.unwrap_or_default();
+    if let Some(items) = youtube::fetch_related_music(
+        &seed_video_id,
+        seed_duration,
+        &recent,
+        &exclude_ids,
+        &exclude_titles,
+        target_limit,
+        &state.proxy,
+        &state.perf,
+    )
+    .await
+    {
+        return Ok(items);
+    }
+
+    let ytdlp_bin = state.current_ytdlp_bin();
+    ytdlp::fetch_related_fallback(
+        &seed_video_id,
+        &exclude_ids,
+        target_limit,
+        ytdlp_bin.as_deref(),
+        state.dirs.js_runtime.as_ref(),
+        &state.perf,
+    )
+    .await
+}
+
+#[tauri::command]
 async fn resolve_playlist(
     state: State<'_, AppState>,
     url: String,
@@ -817,6 +856,7 @@ pub fn run() {
             log_perf_event,
             search_youtube,
             cancel_search,
+            discover_related,
             resolve_playlist,
             prepare_track,
             list_local_media,

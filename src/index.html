@@ -267,6 +267,13 @@
         <div class="playlist-tabs-bar">
           <div id="playlist-tabs" class="playlist-tabs" role="tablist" aria-label="Playlists"></div>
           <button id="btn-new-pl" class="pl-tab-add" type="button" data-i18n-title="tip.new_pl" title="Nueva playlist">+</button>
+          <button id="btn-discover" class="pl-tab-discover" type="button" data-i18n-title="tip.discover" data-i18n-aria="tip.discover" title="Descubrir — crea una radio efímera desde una canción" aria-label="Descubrir">
+            <svg class="discover-flame-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path class="flame-outer" d="M12.3 1.8C12.3 1.8 16.4 5.7 16.4 9.7C16.4 10.6 16.1 11.4 15.7 12.1C16.9 11.2 17.6 9.8 17.7 8.1C19.8 10.1 21 12.7 21 15.1C21 19.6 17 22.4 12 22.4C7 22.4 3 19.6 3 15.1C3 12 4.9 9.5 6.3 7.6C6.5 9.1 7.1 10.2 8 10.9C7.5 8.1 9.1 4.4 12.3 1.8Z" />
+              <path class="flame-mid" d="M12.1 8.4C12.1 8.4 14.9 11.2 14.9 14.1C14.9 14.8 14.7 15.4 14.4 15.9C15.3 15.2 15.9 14.2 16 12.9C17.3 14.3 18 16 18 17.5C18 20.4 15.4 22.3 12 22.3C8.6 22.3 6 20.4 6 17.5C6 15.4 7.3 13.7 8.2 12.5C8.4 13.5 8.8 14.3 9.4 14.8C9.1 12.9 10.1 10.3 12.1 8.4Z" />
+              <path class="flame-core" d="M12 14.2C12 14.2 13.8 16 13.8 17.9C13.8 18.4 13.7 18.8 13.5 19.1C14.1 18.7 14.5 18 14.6 17.2C15.3 18.1 15.7 19.1 15.7 19.9C15.7 21.4 14.1 22.3 12 22.3C9.9 22.3 8.3 21.4 8.3 19.9C8.3 18.7 9.1 17.6 9.7 16.9C9.8 17.6 10.1 18.1 10.5 18.4C10.3 17.1 10.8 15.4 12 14.2Z" />
+            </svg>
+          </button>
           <div class="pl-tab-actions">
             <button id="btn-rename-pl" class="pl-action-icon" type="button" data-i18n-title="tip.rename_pl" title="Renombrar playlist actual (o doble clic en la pestaña)">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -355,6 +362,43 @@
         <div class="confirm-actions">
           <button id="confirm-cancel" class="confirm-btn" type="button"></button>
           <button id="confirm-ok" class="confirm-btn confirm-btn-danger" type="button"></button>
+        </div>
+      </div>
+    </div>
+    <div id="discover-modal" class="confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="discover-title" aria-hidden="true">
+      <div class="confirm-card discover-card">
+        <div class="confirm-header discover-header">
+          <div class="discover-header-left">
+            <svg class="discover-flame-svg discover-flame-header" viewBox="0 0 24 24" aria-hidden="true">
+              <path class="flame-outer" d="M12.3 1.8C12.3 1.8 16.4 5.7 16.4 9.7C16.4 10.6 16.1 11.4 15.7 12.1C16.9 11.2 17.6 9.8 17.7 8.1C19.8 10.1 21 12.7 21 15.1C21 19.6 17 22.4 12 22.4C7 22.4 3 19.6 3 15.1C3 12 4.9 9.5 6.3 7.6C6.5 9.1 7.1 10.2 8 10.9C7.5 8.1 9.1 4.4 12.3 1.8Z" />
+              <path class="flame-mid" d="M12.1 8.4C12.1 8.4 14.9 11.2 14.9 14.1C14.9 14.8 14.7 15.4 14.4 15.9C15.3 15.2 15.9 14.2 16 12.9C17.3 14.3 18 16 18 17.5C18 20.4 15.4 22.3 12 22.3C8.6 22.3 6 20.4 6 17.5C6 15.4 7.3 13.7 8.2 12.5C8.4 13.5 8.8 14.3 9.4 14.8C9.1 12.9 10.1 10.3 12.1 8.4Z" />
+              <path class="flame-core" d="M12 14.2C12 14.2 13.8 16 13.8 17.9C13.8 18.4 13.7 18.8 13.5 19.1C14.1 18.7 14.5 18 14.6 17.2C15.3 18.1 15.7 19.1 15.7 19.9C15.7 21.4 14.1 22.3 12 22.3C9.9 22.3 8.3 21.4 8.3 19.9C8.3 18.7 9.1 17.6 9.7 16.9C9.8 17.6 10.1 18.1 10.5 18.4C10.3 17.1 10.8 15.4 12 14.2Z" />
+            </svg>
+            <span id="discover-title" class="confirm-title"></span>
+          </div>
+          <button id="discover-x" class="win-btn shortcuts-x-btn" type="button" data-i18n-title="tip.close" title="Cerrar">&times;</button>
+        </div>
+        <p id="discover-subtitle" class="discover-subtitle"></p>
+        <form id="discover-form" class="discover-form">
+          <input
+            id="discover-input"
+            class="discover-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="discover-go" class="discover-go-btn" type="submit" aria-label="Buscar">
+            <svg class="url-search-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="5"></circle>
+              <line x1="12.4" y1="12.4" x2="16.8" y2="16.8"></line>
+            </svg>
+          </button>
+        </form>
+        <ul id="discover-results" class="discover-results hidden" role="listbox"></ul>
+        <div id="discover-empty" class="discover-empty hidden"></div>
+        <div class="discover-footer">
+          <span id="discover-hint" class="discover-hint"></span>
+          <button id="discover-cancel" class="confirm-btn" type="button"></button>
         </div>
       </div>
     </div>

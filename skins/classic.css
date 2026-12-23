@@ -47,6 +47,10 @@
   --tab-active-bg: linear-gradient(180deg, #34405e 0%, #232b42 100%);
   --tab-border: #445175;
   --tab-active-accent: rgba(102, 212, 138, 0.68);
+  --discover-accent: #ff9c3b;
+  --discover-dim: rgba(255, 156, 59, 0.16);
+  --discover-border: rgba(255, 156, 59, 0.52);
+  --discover-tab-accent: rgba(255, 156, 59, 0.85);
   --ctrl-inset-hi: rgba(255, 255, 255, 0.78);
   --ctrl-inset-lo: rgba(46, 56, 80, 0.55);
   --ctrl-icon-fill: #98a6be;
