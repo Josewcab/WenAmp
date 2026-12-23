@@ -9,10 +9,13 @@ Construido con **Tauri v2 (Rust)** en el backend y **HTML / CSS / JavaScript pur
 ---
 
 ## Características principales
-* **Estética retro clásica + Skins CSS intercambiables** (`skins/`): incluye *Classic* (chasis metálico, LCD verde fosforito, deslizador dorado), *Minimal Dark*, *Retro Amber* y *Paper Light*.
-* **Visor técnico real**: reloj LCD con 3 modos al hacer clic (*transcurrido* / *restante de pista* / *restante de playlist*), marquesina deslizante, `kbps`, `kHz`, `stereo` y visualizador de espectro/onda en Canvas.
+* **Estética retro clásica + Skins CSS y Skin Packs comunitarios** (`skins/`): incluye *Classic*, *Minimal Dark*, *Retro Amber* y *Paper Light*. Soporta tanto skins ligeras de 1 archivo (`.css`) como **Skin Packs en carpeta** (`skins/<id>/skin.css` + `assets/` con texturas, sprites, siluetas transparentes PNG y fuentes pixel locales, 100% offline y sandboxed).
+* **Búsqueda musical curada + autocompletado fantasma**: barra unificada de búsqueda/URL con motor nativo rápido en Rust (`SearchRanker`) que prioriza `OFFICIAL AUDIO`, ordena por duración limpia y reproducciones, ofrece autocompletado palabra a palabra estilo terminal (`Tab` / `→` / `↑↓`) basado en tu historial local y auto-limpieza tras inactividad.
+* **Descubrir (radio efímera por semilla)**: pestaña naranja independiente (`DiscoverRanker`) que genera música relacionada filtrando basura no musical, deduplicando versiones (MV/Visualizer/remixes), aplicando enfriamiento de 2 canciones por artista y permitiendo guardar tus hallazgos en cualquier playlist con el botón rápido `♪+`.
+* **Visor técnico real + Mini-Barra Walkman (`272 × 52 px`)**: reloj LCD con 3 modos (*transcurrido* / *restante de pista* / *restante de playlist*, compatible con Shuffle), marquesina deslizante, `kbps`, `kHz`, `stereo`, espectrómetro/onda en Canvas y modo mini flotante siempre encima.
 * **Ecualizador gráfico de 10 bandas (`70 Hz` – `16 kHz`)**: `PREAMP`, botón `ON` (bypass sin clics), `AUTO` (limitador suave anti-clipping), curva en vivo, balance L/R y 10 presets clásicos.
-* **Playlist moderna**: auto-reproducción al pegar (`Ctrl+V`), arrastre para reordenar con tarjeta flotante y efecto 8-bit, filtro rápido (`J` / `Ctrl+F`), renombrado en línea, precarga inteligente y soporte para teclas multimedia de Windows.
+* **Organización real de playlists en disco**: selector desplegable vertical estilizado por skin + hueco reservado para `Descubrir`, guardado automático individual en `data/playlists/<Nombre>.wenamp.json` (separado de `data/settings.json`), exportación/importación, audio local (`⏏`), arrastre con partículas 8-bit, salto rápido (`JMP` / `J`), detección de pistas eliminadas (`FUENTE BORRADA`) y teclas multimedia.
+* **Actualizador oficial integrado de `yt-dlp`**: comprobación silenciosa de nuevas versiones oficiales en `github.com/yt-dlp/yt-dlp` con verificación obligatoria SHA-256 (`SHA2-256SUMS`) e intercambio atómico con rollback desde la propia barra de estado.
 * **Confinamiento y privacidad**: reglas estrictas definidas en [`.gemini/GEMINI.md`](.gemini/GEMINI.md) (sin cookies del navegador, sin telemetría, proxy exclusivo en `127.0.0.1` con token de sesión y protección anti-SSRF).
 
 ---
@@ -40,10 +43,10 @@ cd src-tauri; cargo test
 
 > El script `npm run build:portable` actualiza `dist/WenAmp/WenAmp.exe` y `dist/WenAmp/skins/` **sin borrar** tus playlists (`dist/WenAmp/data/`), archivos locales (`dist/WenAmp/media/`) ni la carpeta `dist/WenAmp/bin/yt-dlp/` ya escaneada por Windows Defender.
 
-### Añadir o crear tu propia skin (manualmente o con IA)
-Coloca cualquier archivo `.css` dentro de `skins/` (junto a `WenAmp.exe` en la versión instalada o portátil) y aparecerá automáticamente al abrir el desplegable de skins **sin necesidad de reiniciar**.
+### Añadir o crear tu propia skin o Skin Pack (manualmente o con IA)
+Coloca un archivo `.css` o una carpeta **Skin Pack** (`skins/<id>/skin.css` + `assets/` + `skin.json` opcional) dentro de `skins/` y aparecerá automáticamente al abrir el desplegable de skins **sin necesidad de reiniciar**.
 
-Consulta la guía completa pensada tanto para humanos como para IAs en [`SKINS_GUIDE.md`](SKINS_GUIDE.md) (incluye todas las variables CSS, selectores clave, reglas de seguridad, plantilla base y prompt maestro).
+Consulta la guía completa pensada tanto para humanos como para IAs en [`SKINS_GUIDE.md`](SKINS_GUIDE.md) (incluye Skin Packs con imágenes/fuentes locales, todas las variables CSS, selectores clave, reglas de seguridad, plantilla base y prompt maestro).
 
 ---
 
@@ -54,7 +57,8 @@ WenAmp está diseñado para que el mantenimiento frente a cambios de YouTube sea
 ### 1. Actualizar `yt-dlp` (cuando YouTube cambie sus métodos)
 Todo el acoplamiento con YouTube y otros portales vive fuera de `WenAmp.exe`, en la carpeta `bin/yt-dlp/`. **No necesitas recompilar Rust ni tocar el proyecto.**
 
-* **Opción rápida (auto-actualización oficial):**
+* **Opción recomendada (desde dentro de WenAmp):** haz clic en el indicador `yt-dlp` en la esquina inferior derecha (o clic derecho → *Actualizar motor yt-dlp*). WenAmp descarga exclusivamente desde `github.com/yt-dlp/yt-dlp`, verifica el hash **SHA-256** contra el manifiesto oficial `SHA2-256SUMS` y sustituye el binario en caliente sin reiniciar.
+* **Opción CLI (`yt-dlp -U`):**
   ```powershell
   # En tu versión portable:
   .\dist\WenAmp\bin\yt-dlp\yt-dlp.exe -U
@@ -62,11 +66,7 @@ Todo el acoplamiento con YouTube y otros portales vive fuera de `WenAmp.exe`, en
   # En tu carpeta de desarrollo (si la usas):
   .\bin\yt-dlp\yt-dlp.exe -U
   ```
-* **Opción manual (si prefieres sustituir la carpeta):**
-  1. Descarga `yt-dlp_win.zip` desde los releases oficiales: `https://github.com/yt-dlp/yt-dlp/releases`
-  2. Cierra `WenAmp.exe`.
-  3. Reemplaza el contenido de `dist\WenAmp\bin\yt-dlp\` (y `bin\yt-dlp\` en desarrollo) manteniendo `yt-dlp.exe` junto a su carpeta `_internal\`.
-  4. Vuelve a abrir `WenAmp.exe`. Tus playlists en `data\playlists.json` no se ven afectadas.
+* **Opción manual:** descarga el binario oficial desde `https://github.com/yt-dlp/yt-dlp/releases` y reemplázalo en `bin/yt-dlp/`. Tus playlists en `data/playlists/*.wenamp.json` y ajustes en `data/settings.json` no se ven afectados.
 
 ### 2. Actualizar dependencias de Rust y Tauri (mantenimiento periódico)
 Las librerías de Rust (`tauri`, `axum`, `reqwest`, `tokio`, `serde`, `url`) **no dependen de los cambios de YouTube**, pero conviene actualizarlas cada varios meses para recibir parches de seguridad:
@@ -96,7 +96,9 @@ Si en el futuro hiciera falta sustituir `yt-dlp` por otra librería, extractor n
 [URL del usuario]
       │
       ▼
-1. Listado de playlist (lib.rs)
+1. Búsqueda, Descubrir y Listado (lib.rs + youtube.rs + search_ranker.rs + discover_ranker.rs)
+   ├─ Búsqueda musical curada ────────────────────────► youtube.rs (/youtubei/v1/search) + SearchRanker
+   ├─ Descubrir (radio efímera por semilla) ──────────► youtube.rs (/youtubei/v1/next RD<id>) + DiscoverRanker
    ├─ Playlists públicas de YouTube (PL/OLAK/UU/FL) ──► youtube.rs (/youtubei/v1/browse, ~250 ms)
    └─ Resto / vídeos sueltos / fallback ──────────────► ytdlp.rs (--flat-playlist --dump-single-json)
       │
@@ -109,15 +111,16 @@ Si en el futuro hiciera falta sustituir `yt-dlp` por otra librería, extractor n
       ▼
 3. Validación anti-SSRF + Sondeo de principio y final (lib.rs + proxy.rs)
    ├─ Valida esquema https:// + DNS contra IPs privadas/loopback (security.rs).
-   ├─ Sondea bytes=0-1 y bytes=(total-2)-(total-1) (probe_stream_full) para descartar
-   │  streams que YouTube corta con HTTP 403 al superar 1 MB.
-   └─ Reintenta hasta 2 veces (backoff 300 ms) solo en clics del usuario (0 en precarga).
+   ├─ Sondea bytes=0-1 y bytes=(total-2)-(total-1) en cualquier stream > 64 B (probe_stream_full)
+   │  y cortocircuita clientes con 403 para saltar de inmediato al perfil de respaldo.
+   └─ Reintenta perfiles de extracción automáticamente y recupera en 1 paso si una URL en caché caduca.
       │
       ▼
 4. Proxy local en 127.0.0.1 + Cadena Web Audio API (proxy.rs -> src/app.js)
    ├─ Proxy Axum solo en 127.0.0.1:<puerto> con token aleatorio por sesión:
    │  • GET /stream/<token>/<id> (remoto)
    │  • GET /local/<token>/<archivo> (confinado en media/)
+   │  • GET /skin/<token>/<skin_id>/<asset> (assets estáticos locales de Skin Packs)
    ├─ Reenvía Range en bloques acotados de 1 MB para googlevideo.com (evita 403 y throttling)
    │  usando IPv4 forzado (coincide con yt-dlp --force-ipv4) y cabeceras CORS estrictas.
    └─ <audio crossorigin="anonymous"> entra a Web Audio API (32-bit float):

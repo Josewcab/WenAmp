@@ -9,13 +9,16 @@ Built with **Tauri v2 (Rust)** on the backend and **pure HTML / CSS / JavaScript
 ---
 
 ## Key Features
-* **Classic retro aesthetics + swappable CSS Skins** (`skins/`): includes *Classic* (metallic bevel chassis, phosphor green LCD, sculpted golden seekbar), *Minimal Dark*, *Retro Amber*, and *Paper Light*. Drop any `.css` file into `skins/` and it appears automatically without restarting.
-* **Walkman-inspired Mini-Bar mode (`272 × 52 px`)**: compact always-on-top capsule that inherits the active skin, remembers its previous window position (or centers cleanly on screen), and includes Play/Pause, Prev/Next, animated mini-EQ, and scrolling LCD.
-* **Real technical display**: 3-mode clickable LCD clock (*elapsed* / *track remaining* / *playlist remaining*), scrolling marquee, `kbps`, `kHz`, `stereo`, and Canvas spectrum/waveform visualizer.
+* **Classic retro aesthetics + CSS Skins & Community Skin Packs** (`skins/`): includes *Classic*, *Minimal Dark*, *Retro Amber*, and *Paper Light*. Supports both single-file `.css` skins and **folder Skin Packs** (`skins/<id>/skin.css` + local `assets/` for textures, sprites, transparent PNG cutouts, and local pixel fonts — 100% offline & sandboxed). Drop them into `skins/` and they appear live without restarting.
+* **Curated YouTube music search + terminal ghost autocomplete**: unified search/URL bar powered by a fast native Rust InnerTube engine (`SearchRanker`) prioritizing `OFFICIAL AUDIO`, ranking by clean duration & view counts, word-by-word ghost text autocomplete (`Tab` / `→` / `↑↓`) from local history, and idle auto-clear.
+* **Discover (ephemeral seed radio)**: dedicated orange tab (`DiscoverRanker`) generating curated related tracks with anti-junk filtering, canonical version deduplication, 2-track artist cooldown, progressive 2-track lookahead, and a hover `♪+` popover to copy favorites into any saved playlist.
+* **Walkman-inspired Mini-Bar mode (`272 × 52 px`)**: compact always-on-top capsule that inherits the active skin, remembers its previous window position, and includes Play/Pause, Prev/Next, animated mini-EQ, and scrolling LCD.
+* **Real technical display**: 3-mode clickable LCD clock (*elapsed* / *track remaining* / *playlist remaining*, Shuffle-aware), scrolling marquee, `kbps`, `kHz`, `stereo`, and Canvas spectrum/waveform visualizer.
 * **10-band graphic equalizer (`70 Hz` – `16 kHz`)**: `PREAMP`, click-free `ON` bypass, `AUTO` soft anti-clipping limiter, live response curve, pixel-centered L/R balance, and 10 classic presets.
-* **Modern playlist workflow**: auto-play on `Ctrl+V` paste, cassette-style playlist tabs, native file picker (`⏏`) for offline local audio (`.mp3`, `.flac`, `.wav`, `.ogg`, `.m4a`, `.opus`, `.aac`), Pointer drag-and-drop reordering with 8-bit pixel dust effect, quick filter (`J` / `Ctrl+F`), shareable playlist Export/Import (`.wenamp.json`), custom skin-matched right-click menus, and Windows Media Session support.
-* **Automatic multi-language UI**: detects the OS language automatically (`es`, `en`, `pt`, `fr`, `de`, `it`) with manual override via right-click menu.
-* **Strict privacy & confinement**: governed by [`.gemini/GEMINI.md`](.gemini/GEMINI.md) (no browser cookies, no telemetry, loopback-only `127.0.0.1` audio proxy with per-session token and anti-SSRF DNS checks).
+* **Per-playlist file persistence & modern queue workflow**: 2-slot shared bar (skin-adaptive vertical playlist selector dropdown + reserved Discover slot), automatic individual file saving in `data/playlists/<Name>.wenamp.json` (separated from `data/settings.json`), `Ctrl+V` URL auto-load, local audio picker (`⏏`), Pointer drag-and-drop with 8-bit pixel dust, quick Jump-to-File (`JMP` / `J`), removed-video badges (`SOURCE REMOVED`) with auto-skip, and Windows Media Session support.
+* **Built-in Official `yt-dlp` Updater**: silent startup check + 1-click update from the statusbar strictly pinned to `github.com/yt-dlp/yt-dlp` with mandatory SHA-256 verification (`SHA2-256SUMS`) and atomic rollback.
+* **Automatic multi-language UI**: detects OS language automatically (`es`, `en`, `pt`, `fr`, `de`, `it`) with manual override via right-click menu.
+* **Strict privacy & confinement**: governed by [`.gemini/GEMINI.md`](.gemini/GEMINI.md) (no browser cookies, no telemetry, loopback-only `127.0.0.1` proxy with per-session token and anti-SSRF DNS checks).
 
 ---
 
@@ -42,10 +45,10 @@ cd src-tauri; cargo test
 
 > `npm run build:portable` updates `dist/WenAmp/WenAmp.exe` and `dist/WenAmp/skins/` **without deleting** your playlists (`dist/WenAmp/data/`), local audio (`dist/WenAmp/media/`), or the already Windows-Defender-scanned `dist/WenAmp/bin/yt-dlp/`.
 
-### Creating or Adding Custom Skins (Human or AI)
-Drop any valid `.css` file into `skins/` (next to `WenAmp.exe` in installed or portable mode) and open the skin selector — it appears live with **no restart required**.
+### Creating or Adding Custom Skins & Skin Packs (Human or AI)
+Drop a single `.css` file or a **Skin Pack folder** (`skins/<id>/skin.css` + local `assets/` + optional `skin.json`) into `skins/` and open the skin selector — it appears live with **no restart required**.
 
-See the complete human + AI skin specification in [`SKINS_GUIDE.en.md`](SKINS_GUIDE.en.md) (Spanish: [`SKINS_GUIDE.md`](SKINS_GUIDE.md)), including all CSS variables, DOM selectors, strict security rules, starter template, and ready-to-use AI prompt.
+See the complete human + AI specification in [`SKINS_GUIDE.en.md`](SKINS_GUIDE.en.md) (Spanish: [`SKINS_GUIDE.md`](SKINS_GUIDE.md)), including Skin Packs with local images/fonts, all CSS variables, DOM selectors, strict security rules, starter template, and ready-to-use AI prompt.
 
 ---
 
@@ -56,7 +59,8 @@ WenAmp is decoupled so you can keep up with YouTube changes **without recompilin
 ### 1. Updating `yt-dlp` (whenever YouTube changes extraction)
 All YouTube / portal extraction logic lives outside `WenAmp.exe`, inside `bin/yt-dlp/`. **No Rust rebuild is needed.**
 
-* **Quick self-update:**
+* **Recommended (built-in official updater):** click the `yt-dlp` badge in the bottom-right statusbar (or right-click → *Update yt-dlp engine*). WenAmp downloads strictly from `github.com/yt-dlp/yt-dlp`, verifies the **SHA-256** digest against official `SHA2-256SUMS`, and hot-swaps the binary atomically without restarting.
+* **CLI self-update (`yt-dlp -U`):**
   ```powershell
   # Portable build:
   .\dist\WenAmp\bin\yt-dlp\yt-dlp.exe -U
@@ -64,11 +68,7 @@ All YouTube / portal extraction logic lives outside `WenAmp.exe`, inside `bin/yt
   # Development folder:
   .\bin\yt-dlp\yt-dlp.exe -U
   ```
-* **Manual replacement:**
-  1. Download `yt-dlp_win.zip` from official releases: `https://github.com/yt-dlp/yt-dlp/releases`
-  2. Close `WenAmp.exe`.
-  3. Replace the contents of `dist\WenAmp\bin\yt-dlp\` (keeping `yt-dlp.exe` next to `_internal\`).
-  4. Reopen `WenAmp.exe`. Your playlists in `data\playlists.json` stay untouched.
+* **Manual replacement:** download the official binary from `https://github.com/yt-dlp/yt-dlp/releases` and replace it inside `bin/yt-dlp/`. Your playlists in `data/playlists/*.wenamp.json` and settings in `data/settings.json` stay untouched.
 
 ### 2. Updating Rust & Tauri Dependencies (periodic maintenance)
 Rust crates (`tauri`, `axum`, `reqwest`, `tokio`, `serde`, `url`) are independent of YouTube changes; update them periodically for security patches:
@@ -93,9 +93,11 @@ If `yt-dlp` ever needs to be swapped for another extractor or native library, th
 [User URL]
       │
       ▼
-1. Playlist listing (lib.rs)
-   ├─ Public YouTube playlists (PL/OLAK/UU/FL) ──► youtube.rs (/youtubei/v1/browse, ~250 ms)
-   └─ Other URLs / single videos / fallback ─────► ytdlp.rs (--flat-playlist --dump-single-json)
+1. Search, Discover & Playlist listing (lib.rs + youtube.rs + search_ranker.rs + discover_ranker.rs)
+   ├─ Curated YouTube music search ──────────────────► youtube.rs (/youtubei/v1/search) + SearchRanker
+   ├─ Discover ephemeral radio ──────────────────────► youtube.rs (/youtubei/v1/next RD<id>) + DiscoverRanker
+   ├─ Public YouTube playlists (PL/OLAK/UU/FL) ──────► youtube.rs (/youtubei/v1/browse, ~250 ms)
+   └─ Other URLs / single videos / fallback ─────────► ytdlp.rs (--flat-playlist --dump-single-json)
       │
       ▼
 2. Audio candidate extraction (ytdlp.rs -> Vec<ResolvedAudio>)
@@ -106,15 +108,16 @@ If `yt-dlp` ever needs to be swapped for another extractor or native library, th
       ▼
 3. Anti-SSRF validation + Start/Tail probing (lib.rs + proxy.rs)
    ├─ Validates https:// scheme + DNS against private/loopback IPs (security.rs).
-   ├─ Probes bytes=0-1 and bytes=(total-2)-(total-1) (probe_stream_full) to reject
-   │  streams YouTube cuts off with HTTP 403 past the first 1 MB.
-   └─ Retries up to 2 times (300 ms backoff) on explicit user clicks (0 on prefetch).
+   ├─ Probes bytes=0-1 and bytes=(total-2)-(total-1) on every stream > 64 B (probe_stream_full)
+   │  and short-circuits 403 clients to escalate to fallback profiles immediately.
+   └─ Retries across profiles automatically and performs a 1-step cache-busting retry if playback fails.
       │
       ▼
 4. Loopback 127.0.0.1 Proxy + Web Audio API Graph (proxy.rs -> src/app.js)
    ├─ Axum proxy bound strictly to 127.0.0.1:<port> with random per-session token:
    │  • GET /stream/<token>/<id> (remote)
    │  • GET /local/<token>/<file> (confined to media/)
+   │  • GET /skin/<token>/<skin_id>/<asset> (sandboxed local Skin Pack images & fonts)
    ├─ Bounds Range requests to 1 MB chunks for googlevideo.com (prevents 403 & throttling)
    │  over forced IPv4 (matching yt-dlp --force-ipv4) with strict CORS headers.
    └─ <audio crossorigin="anonymous"> feeds Web Audio API (32-bit float):

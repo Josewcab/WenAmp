@@ -1,5 +1,6 @@
 use crate::security::{
-    audio_mime_for_extension, is_safe_filename, safe_resolve_inside, validate_skin_css,
+    audio_mime_for_extension, is_safe_filename, is_valid_skin_id, safe_resolve_inside,
+    validate_and_rewrite_skin_pack_css, validate_skin_css,
 };
 use crate::ytdlp::TrackItem;
 use serde::{Deserialize, Serialize};
@@ -19,10 +20,22 @@ pub const DEFAULT_UI_SCALE: f64 = 1.10;
 pub struct ProjectDirs {
     pub data_dir: PathBuf,
     pub skins_dir: PathBuf,
+    pub user_skins_dir: PathBuf,
     pub media_dir: PathBuf,
     pub ytdlp_bin: Option<PathBuf>,
     pub ytdlp_update_dir: PathBuf,
     pub js_runtime: Option<(String, PathBuf)>,
+}
+
+impl ProjectDirs {
+    /// Returns skin search roots in priority order (user-writable skins first, then bundled skins).
+    pub fn all_skins_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = vec![self.user_skins_dir.clone()];
+        if self.skins_dir != self.user_skins_dir {
+            dirs.push(self.skins_dir.clone());
+        }
+        dirs
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,6 +160,7 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
         let js_runtime = find_local_js_runtime(&root);
         return Ok(ProjectDirs {
             data_dir,
+            user_skins_dir: skins_dir.clone(),
             skins_dir,
             media_dir,
             ytdlp_bin,
@@ -194,8 +208,13 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
 
         let data_dir = writable_base.join("data");
         let media_dir = writable_base.join("media");
+        let user_skins_dir = if is_portable {
+            skins_dir.clone()
+        } else {
+            writable_base.join("skins")
+        };
 
-        for dir in [&data_dir, &media_dir] {
+        for dir in [&data_dir, &media_dir, &user_skins_dir] {
             fs::create_dir_all(dir)
                 .map_err(|e| format!("No se pudo preparar directorio '{}': {}", dir.display(), e))?;
         }
@@ -206,6 +225,7 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
         Ok(ProjectDirs {
             data_dir,
             skins_dir,
+            user_skins_dir,
             media_dir,
             ytdlp_bin,
             ytdlp_update_dir,
@@ -718,58 +738,131 @@ pub fn export_playlist_to_data_dir(
     Ok(target.to_string_lossy().to_string())
 }
 
-pub fn list_skins(dirs: &ProjectDirs) -> Result<Vec<SkinInfo>, String> {
-    let mut skins = Vec::new();
-    let entries = fs::read_dir(&dirs.skins_dir)
-        .map_err(|e| format!("No se pudo leer skins/: {}", e))?;
+#[derive(Debug, Deserialize)]
+struct SkinManifest {
+    #[serde(default)]
+    name: Option<String>,
+}
 
-    for entry in entries.flatten() {
-        let Ok(ft) = entry.file_type() else { continue };
-        if ft.is_symlink() || !ft.is_file() {
-            continue;
-        }
-        let fname = entry.file_name().to_string_lossy().to_string();
-        if !is_safe_filename(&fname) || !fname.ends_with(".css") {
-            continue;
-        }
-        let id = fname.trim_end_matches(".css").to_string();
-        if !id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        {
-            continue;
-        }
-        let label = id
-            .split(['-', '_'])
-            .filter(|w| !w.is_empty())
-            .map(|w| {
-                let mut chars = w.chars();
-                match chars.next() {
-                    Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                    None => String::new(),
+fn default_skin_label(id: &str) -> String {
+    id.split(['-', '_'])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn read_skin_pack_label(pack_dir: &Path, id: &str) -> String {
+    if let Ok(manifest_path) = safe_resolve_inside(pack_dir, "skin.json") {
+        if let Ok(bytes) = fs::read(&manifest_path) {
+            if bytes.len() <= 8192 {
+                if let Ok(manifest) = serde_json::from_slice::<SkinManifest>(&bytes) {
+                    if let Some(raw_name) = manifest.name {
+                        let clean: String = raw_name
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .collect::<String>()
+                            .trim()
+                            .chars()
+                            .take(48)
+                            .collect();
+                        if !clean.is_empty() {
+                            return clean;
+                        }
+                    }
                 }
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
-        skins.push(SkinInfo { id, label });
+            }
+        }
+    }
+    default_skin_label(id)
+}
+
+pub fn list_skins(dirs: &ProjectDirs) -> Result<Vec<SkinInfo>, String> {
+    let mut skins_by_id: HashMap<String, SkinInfo> = HashMap::new();
+
+    // Scan bundled dir first, then user dir so user overrides bundled cleanly if IDs match
+    let mut scan_roots = dirs.all_skins_dirs();
+    scan_roots.reverse();
+
+    for root in scan_roots {
+        let Ok(entries) = fs::read_dir(&root) else {
+            continue;
+        };
+
+        // Pass 1: single-file `.css` skins
+        let mut pack_dirs: Vec<(String, PathBuf)> = Vec::new();
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            }
+            let fname = entry.file_name().to_string_lossy().to_string();
+            if !is_safe_filename(&fname) {
+                continue;
+            }
+            if ft.is_file() && fname.ends_with(".css") {
+                let id = fname.trim_end_matches(".css").to_string();
+                if !is_valid_skin_id(&id) {
+                    continue;
+                }
+                let label = default_skin_label(&id);
+                skins_by_id.insert(id.clone(), SkinInfo { id, label });
+            } else if ft.is_dir() && is_valid_skin_id(&fname) {
+                pack_dirs.push((fname, entry.path()));
+            }
+        }
+
+        // Pass 2: folder Skin Packs (`skins/<id>/skin.css` + optional `skin.json` + local assets)
+        for (id, pack_dir) in pack_dirs {
+            if safe_resolve_inside(&pack_dir, "skin.css").is_ok() {
+                let label = read_skin_pack_label(&pack_dir, &id);
+                skins_by_id.insert(id.clone(), SkinInfo { id, label });
+            }
+        }
     }
 
+    let mut skins: Vec<SkinInfo> = skins_by_id.into_values().collect();
     skins.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(skins)
 }
 
-pub fn load_skin(dirs: &ProjectDirs, skin_id: &str) -> Result<String, String> {
-    if skin_id.is_empty()
-        || !skin_id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
+pub fn load_skin(
+    dirs: &ProjectDirs,
+    skin_id: &str,
+    asset_url_prefix: &str,
+) -> Result<String, String> {
+    if !is_valid_skin_id(skin_id) {
         return Err("Identificador de skin inválido.".to_string());
     }
-    let filename = format!("{}.css", skin_id);
-    let path = safe_resolve_inside(&dirs.skins_dir, &filename)?;
-    let css = fs::read_to_string(&path).map_err(|e| format!("Error leyendo skin: {}", e))?;
-    validate_skin_css(&css)
+
+    // Priority: user skins dir first, then bundled skins dir; folder Skin Pack wins over single `.css`
+    for root in dirs.all_skins_dirs() {
+        let pack_dir = root.join(skin_id);
+        if let Ok(meta) = fs::symlink_metadata(&pack_dir) {
+            if !meta.file_type().is_symlink() && meta.is_dir() {
+                if let Ok(css_path) = safe_resolve_inside(&pack_dir, "skin.css") {
+                    let css = fs::read_to_string(&css_path)
+                        .map_err(|e| format!("Error leyendo skin pack: {}", e))?;
+                    return validate_and_rewrite_skin_pack_css(&css, &pack_dir, asset_url_prefix);
+                }
+            }
+        }
+
+        let filename = format!("{}.css", skin_id);
+        if let Ok(path) = safe_resolve_inside(&root, &filename) {
+            let css =
+                fs::read_to_string(&path).map_err(|e| format!("Error leyendo skin: {}", e))?;
+            return validate_skin_css(&css);
+        }
+    }
+
+    Err(format!("Skin '{}' no encontrada.", skin_id))
 }
 
 pub fn list_local_media(dirs: &ProjectDirs) -> Result<Vec<TrackItem>, String> {
@@ -924,6 +1017,7 @@ mod tests {
         fs::create_dir_all(&media_dir).unwrap();
         let dirs = ProjectDirs {
             data_dir,
+            user_skins_dir: skins_dir.clone(),
             skins_dir,
             media_dir,
             ytdlp_bin: None,
@@ -1031,6 +1125,49 @@ mod tests {
             .join("Cola Principal.wenamp.json")
             .is_file());
         assert!(dirs.data_dir.join("playlists.legacy.bak").is_file());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn discovers_and_loads_folder_skin_pack_with_manifest_and_assets() {
+        let (base, dirs) = temp_dirs("skin_pack");
+        // Single-file classic skin
+        fs::write(
+            dirs.skins_dir.join("simple.css"),
+            ":root { --accent: #3be49c; }",
+        )
+        .unwrap();
+
+        // Folder Skin Pack with skin.json + local PNG asset
+        let zerg_dir = dirs.skins_dir.join("zerg-amp");
+        fs::create_dir_all(zerg_dir.join("assets")).unwrap();
+        fs::write(
+            zerg_dir.join("skin.json"),
+            r#"{"name": "Zerg Amp (1999)", "author": "Community"}"#,
+        )
+        .unwrap();
+        fs::write(zerg_dir.join("assets").join("shell.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        fs::write(
+            zerg_dir.join("skin.css"),
+            ".player-shell { background-image: url('./assets/shell.png'); }",
+        )
+        .unwrap();
+
+        let skins = list_skins(&dirs).unwrap();
+        assert_eq!(skins.len(), 2);
+        assert_eq!(skins[0].id, "simple");
+        assert_eq!(skins[0].label, "Simple");
+        assert_eq!(skins[1].id, "zerg-amp");
+        assert_eq!(skins[1].label, "Zerg Amp (1999)");
+
+        let loaded = load_skin(
+            &dirs,
+            "zerg-amp",
+            "http://127.0.0.1:9999/skin/tok/zerg-amp",
+        )
+        .unwrap();
+        assert!(loaded.contains("url(\"http://127.0.0.1:9999/skin/tok/zerg-amp/assets/shell.png\")"));
 
         let _ = fs::remove_dir_all(&base);
     }

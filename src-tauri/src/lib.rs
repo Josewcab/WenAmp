@@ -548,7 +548,8 @@ fn list_skins(state: State<'_, AppState>) -> Result<Vec<SkinInfo>, String> {
 
 #[tauri::command]
 fn load_skin(state: State<'_, AppState>, skin_id: String) -> Result<String, String> {
-    storage::load_skin(&state.dirs, &skin_id)
+    let prefix = state.proxy.skin_asset_base_url(&skin_id);
+    storage::load_skin(&state.dirs, &skin_id, &prefix)
 }
 
 #[tauri::command]
@@ -839,8 +840,13 @@ pub fn run() {
             );
 
             let media_dir = dirs.media_dir.clone();
-            let proxy = tauri::async_runtime::block_on(ProxyState::start(media_dir, perf.clone()))
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            let skins_dirs = dirs.all_skins_dirs();
+            let proxy = tauri::async_runtime::block_on(ProxyState::start(
+                media_dir,
+                skins_dirs,
+                perf.clone(),
+            ))
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
 
             let initial_ytdlp_bin = dirs.ytdlp_bin.clone();
             app.manage(AppState {

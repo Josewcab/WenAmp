@@ -1,7 +1,8 @@
 use crate::perflog::PerfLogger;
 use crate::security::{
-    audio_mime_for_extension, constant_time_eq, generate_session_token, safe_resolve_inside,
-    validate_https_url, verify_host_not_private,
+    audio_mime_for_extension, constant_time_eq, generate_session_token, is_valid_skin_id,
+    normalize_skin_asset_relpath, safe_resolve_inside, safe_resolve_skin_asset,
+    skin_asset_mime_for_extension, validate_https_url, verify_host_not_private,
 };
 use axum::body::Body;
 use axum::extract::{Path as AxumPath, State};
@@ -41,6 +42,7 @@ pub struct ProxyState {
     pub token: String,
     pub port: u16,
     pub media_dir: PathBuf,
+    pub skins_dirs: Vec<PathBuf>,
     client: reqwest::Client,
     streams: Arc<RwLock<StreamStore>>,
     verified_hosts: Arc<RwLock<HashMap<String, Instant>>>,
@@ -53,7 +55,11 @@ struct StreamStore {
 }
 
 impl ProxyState {
-    pub async fn start(media_dir: PathBuf, perf: PerfLogger) -> Result<Self, String> {
+    pub async fn start(
+        media_dir: PathBuf,
+        skins_dirs: Vec<PathBuf>,
+        perf: PerfLogger,
+    ) -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .redirect(Policy::none())
             .local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
@@ -77,6 +83,7 @@ impl ProxyState {
             token: generate_session_token(),
             port,
             media_dir,
+            skins_dirs,
             client,
             streams: Arc::new(RwLock::new(StreamStore {
                 map: HashMap::new(),
@@ -90,6 +97,7 @@ impl ProxyState {
         let app = Router::new()
             .route("/stream/{token}/{id}", get(handle_remote_stream))
             .route("/local/{token}/{filename}", get(handle_local_file))
+            .route("/skin/{token}/{skin_id}/{*asset_path}", get(handle_skin_asset))
             .with_state(router_state);
 
         tokio::spawn(async move {
@@ -173,6 +181,13 @@ impl ProxyState {
         format!(
             "http://127.0.0.1:{}/local/{}/{}",
             self.port, self.token, encoded
+        )
+    }
+
+    pub fn skin_asset_base_url(&self, skin_id: &str) -> String {
+        format!(
+            "http://127.0.0.1:{}/skin/{}/{}",
+            self.port, self.token, skin_id
         )
     }
 
@@ -513,6 +528,84 @@ async fn handle_local_file(
         .header(header::CONTENT_TYPE, mime)
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CONTENT_LENGTH, bytes.len())
+        .header(header::CACHE_CONTROL, "no-store");
+    builder = apply_cors_headers(builder, &req_headers);
+    builder.body(Body::from(bytes)).unwrap()
+}
+
+async fn handle_skin_asset(
+    State(state): State<ProxyState>,
+    AxumPath((token, skin_id, asset_path)): AxumPath<(String, String, String)>,
+    req_headers: HeaderMap,
+) -> Response {
+    if !constant_time_eq(&token, &state.token) {
+        return Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .body(Body::empty())
+            .unwrap();
+    }
+    if !is_valid_skin_id(&skin_id) {
+        return Response::builder()
+            .status(StatusCode::BAD_REQUEST)
+            .body(Body::empty())
+            .unwrap();
+    }
+    let Ok(segments) = normalize_skin_asset_relpath(&asset_path) else {
+        return Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .body(Body::empty())
+            .unwrap();
+    };
+    let ext = segments
+        .last()
+        .and_then(|s| std::path::Path::new(s).extension())
+        .and_then(|e| e.to_str())
+        .unwrap_or("");
+    let Some(mime) = skin_asset_mime_for_extension(ext) else {
+        return Response::builder()
+            .status(StatusCode::UNSUPPORTED_MEDIA_TYPE)
+            .body(Body::empty())
+            .unwrap();
+    };
+
+    let mut resolved_path: Option<PathBuf> = None;
+    for skins_root in &state.skins_dirs {
+        let candidate_skin_dir = skins_root.join(&skin_id);
+        let Ok(meta) = std::fs::symlink_metadata(&candidate_skin_dir) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            continue;
+        }
+        if let Ok(path) = safe_resolve_skin_asset(&candidate_skin_dir, &segments) {
+            resolved_path = Some(path);
+            break;
+        }
+    }
+
+    let Some(path) = resolved_path else {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Body::empty())
+            .unwrap();
+    };
+
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return Response::builder()
+            .status(StatusCode::INTERNAL_SERVER_ERROR)
+            .body(Body::empty())
+            .unwrap();
+    };
+
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CONTENT_LENGTH, bytes.len())
+        .header("X-Content-Type-Options", "nosniff")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        )
         .header(header::CACHE_CONTROL, "no-store");
     builder = apply_cors_headers(builder, &req_headers);
     builder.body(Body::from(bytes)).unwrap()

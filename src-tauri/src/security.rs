@@ -7,6 +7,8 @@ use url::Url;
 
 const MAX_URL_LEN: usize = 2048;
 const MAX_SKIN_BYTES: usize = 64 * 1024;
+const MAX_SKIN_PACK_CSS_BYTES: usize = 256 * 1024;
+pub const MAX_SKIN_ASSET_BYTES: u64 = 4 * 1024 * 1024;
 
 pub fn generate_session_token() -> String {
     let mut out = String::with_capacity(64);
@@ -203,6 +205,224 @@ pub fn validate_skin_css(css: &str) -> Result<String, String> {
     Ok(css.to_string())
 }
 
+pub fn is_valid_skin_id(skin_id: &str) -> bool {
+    !skin_id.is_empty()
+        && skin_id.len() <= 64
+        && skin_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+pub fn skin_asset_mime_for_extension(ext: &str) -> Option<&'static str> {
+    match ext.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "svg" => Some("image/svg+xml"),
+        "woff2" => Some("font/woff2"),
+        "woff" => Some("font/woff"),
+        "ttf" => Some("font/ttf"),
+        "otf" => Some("font/otf"),
+        _ => None,
+    }
+}
+
+/// Validates a relative asset path inside a folder Skin Pack (`./assets/bg.png`, `fonts/lcd.woff2`).
+/// Strictly rejects absolute paths, URL schemes (`http:`, `https:`, `data:`, `file:`), traversal (`..`),
+/// query/fragment tricks, hidden depth > 3, and non-image/non-font extensions.
+pub fn normalize_skin_asset_relpath(raw: &str) -> Result<Vec<String>, String> {
+    let trimmed = raw.trim().trim_matches('"').trim_matches('\'').trim();
+    if trimmed.is_empty() || trimmed.len() > 200 {
+        return Err("Ruta de asset de skin vacía o demasiado larga.".to_string());
+    }
+    if trimmed.starts_with('/')
+        || trimmed.starts_with('\\')
+        || trimmed.starts_with("//")
+        || trimmed.contains(':')
+        || trimmed.contains('\\')
+        || trimmed.contains('?')
+        || trimmed.contains('#')
+        || trimmed.contains('\0')
+    {
+        return Err(format!(
+            "Skin bloqueada: solo se permiten assets locales relativos (rechazado '{}').",
+            trimmed
+        ));
+    }
+
+    let stripped = trimmed.strip_prefix("./").unwrap_or(trimmed);
+    let segments: Vec<String> = stripped
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .map(|s| s.to_string())
+        .collect();
+    if segments.is_empty() || segments.len() > 3 {
+        return Err(format!(
+            "Skin bloqueada: ruta de asset inválida '{}'.",
+            trimmed
+        ));
+    }
+    for seg in &segments {
+        if !is_safe_filename(seg) {
+            return Err(format!(
+                "Skin bloqueada: segmento de ruta no permitido '{}'.",
+                seg
+            ));
+        }
+    }
+    let last = segments.last().unwrap();
+    let ext = Path::new(last)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    if skin_asset_mime_for_extension(ext).is_none() {
+        return Err(format!(
+            "Skin bloqueada: formato de asset no permitido en '{}'. Usa PNG, WebP, JPG, GIF, SVG o WOFF2/TTF/OTF.",
+            trimmed
+        ));
+    }
+    Ok(segments)
+}
+
+pub fn safe_resolve_skin_asset(skin_dir: &Path, segments: &[String]) -> Result<PathBuf, String> {
+    if segments.is_empty() || segments.len() > 3 {
+        return Err("Ruta de asset inválida.".to_string());
+    }
+    let canon_base =
+        fs::canonicalize(skin_dir).map_err(|_| "Carpeta de skin no accesible.".to_string())?;
+    let mut cur = canon_base.clone();
+    for (idx, seg) in segments.iter().enumerate() {
+        if !is_safe_filename(seg) {
+            return Err("Segmento de asset inválido.".to_string());
+        }
+        cur = cur.join(seg);
+        let meta = fs::symlink_metadata(&cur)
+            .map_err(|_| format!("Asset de skin no encontrado: '{}'.", segments.join("/")))?;
+        if meta.file_type().is_symlink() {
+            return Err("No se permiten enlaces simbólicos dentro de una skin.".to_string());
+        }
+        let is_last = idx + 1 == segments.len();
+        if is_last {
+            if !meta.is_file() {
+                return Err("El asset de skin debe ser un archivo regular.".to_string());
+            }
+            if meta.len() > MAX_SKIN_ASSET_BYTES {
+                return Err("Un asset de la skin supera el límite permitido (4 MB).".to_string());
+            }
+        } else if !meta.is_dir() {
+            return Err("Subcarpeta de asset de skin inválida.".to_string());
+        }
+    }
+    let canon_target = fs::canonicalize(&cur)
+        .map_err(|_| "No se pudo validar el asset de la skin.".to_string())?;
+    if !canon_target.starts_with(&canon_base) {
+        return Err("Acceso denegado: asset fuera de la carpeta de la skin.".to_string());
+    }
+    Ok(canon_target)
+}
+
+/// Validates a folder Skin Pack (`skins/<id>/skin.css`) and rewrites safe local relative `url(...)`
+/// references to authenticated loopback proxy URLs (`asset_url_prefix` e.g. `http://127.0.0.1:PORT/skin/TOKEN/id`).
+/// Blocks ALL external URLs, `@import`, scripts, traversal, symlinks, and missing/disallowed assets.
+pub fn validate_and_rewrite_skin_pack_css(
+    css: &str,
+    skin_dir: &Path,
+    asset_url_prefix: &str,
+) -> Result<String, String> {
+    if css.len() > MAX_SKIN_PACK_CSS_BYTES {
+        return Err("La skin supera el tamaño máximo permitido (256 KB de CSS).".to_string());
+    }
+    let lower = css.to_ascii_lowercase();
+    let forbidden_tokens = [
+        "@import",
+        "expression(",
+        "javascript:",
+        "</style",
+        "behavior:",
+        "-moz-binding",
+    ];
+    for token in forbidden_tokens {
+        if lower.contains(token) {
+            return Err(format!(
+                "Skin bloqueada por política de seguridad: contiene '{}'.",
+                token
+            ));
+        }
+    }
+
+    let bytes = css.as_bytes();
+    let mut out = String::with_capacity(css.len() + 256);
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        // Preserve CSS block comments untouched so examples in comments never fail asset checks
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            if let Some(rel_end) = css[i + 2..].find("*/") {
+                let end = i + 2 + rel_end + 2;
+                out.push_str(&css[i..end]);
+                i = end;
+                continue;
+            } else {
+                out.push_str(&css[i..]);
+                break;
+            }
+        }
+
+        // Match `url(` case-insensitively when not preceded by an identifier character
+        let is_url_start = i + 4 <= bytes.len()
+            && css[i..i + 4].eq_ignore_ascii_case("url(")
+            && (i == 0
+                || !(bytes[i - 1].is_ascii_alphanumeric()
+                    || bytes[i - 1] == b'-'
+                    || bytes[i - 1] == b'_'));
+
+        if is_url_start {
+            let content_start = i + 4;
+            let Some(rel_close) = css[content_start..].find(')') else {
+                return Err("Skin inválida: expresión url(...) sin cerrar.".to_string());
+            };
+            let content_end = content_start + rel_close;
+            let raw_target = &css[content_start..content_end];
+
+            let segments = normalize_skin_asset_relpath(raw_target)?;
+            safe_resolve_skin_asset(skin_dir, &segments)?;
+
+            let encoded_rel = segments
+                .iter()
+                .map(|seg| encode_uri_segment(seg))
+                .collect::<Vec<_>>()
+                .join("/");
+            out.push_str("url(\"");
+            out.push_str(asset_url_prefix.trim_end_matches('/'));
+            out.push('/');
+            out.push_str(&encoded_rel);
+            out.push_str("\")");
+            i = content_end + 1;
+            continue;
+        }
+
+        let ch = css[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    Ok(out)
+}
+
+fn encode_uri_segment(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        let keep = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~');
+        if keep {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
 pub fn audio_mime_for_extension(ext: &str) -> Option<&'static str> {
     match ext.to_ascii_lowercase().as_str() {
         "mp3" => Some("audio/mpeg"),
@@ -255,5 +475,69 @@ mod tests {
         assert!(validate_skin_css("@import url('https://evil.example/a.css');").is_err());
         assert!(validate_skin_css("body { background: url(https://evil.example/x.png); }").is_err());
         assert!(validate_skin_css("</style><script>alert(1)</script>").is_err());
+    }
+
+    #[test]
+    fn skin_pack_rewrites_local_assets_and_blocks_remote_or_traversal_urls() {
+        let dir = std::env::temp_dir().join(format!("wenamp_skin_sec_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("assets")).unwrap();
+        fs::write(dir.join("assets").join("bg.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        fs::write(dir.join("assets").join("lcd.woff2"), b"wOF2").unwrap();
+        fs::write(dir.join("assets").join("bad.js"), b"alert(1)").unwrap();
+
+        let css = r#"
+            /* Example comment: url("https://ignored-in-comment.example/a.png") */
+            @font-face { font-family: "ZergLCD"; src: url('./assets/lcd.woff2'); }
+            .main-module { background-image: url("assets/bg.png"); }
+        "#;
+        let rewritten = validate_and_rewrite_skin_pack_css(
+            css,
+            &dir,
+            "http://127.0.0.1:4321/skin/tok/zerg-amp",
+        )
+        .unwrap();
+        assert!(rewritten.contains("url(\"http://127.0.0.1:4321/skin/tok/zerg-amp/assets/bg.png\")"));
+        assert!(rewritten.contains("url(\"http://127.0.0.1:4321/skin/tok/zerg-amp/assets/lcd.woff2\")"));
+
+        // Must strictly reject remote URLs, protocol-relative, data:, traversal, and non-media assets
+        assert!(validate_and_rewrite_skin_pack_css(
+            ".a { background: url(https://evil.example/x.png); }",
+            &dir,
+            "http://127.0.0.1:4321/skin/tok/zerg-amp"
+        )
+        .is_err());
+        assert!(validate_and_rewrite_skin_pack_css(
+            ".a { background: url(//evil.example/x.png); }",
+            &dir,
+            "http://127.0.0.1:4321/skin/tok/zerg-amp"
+        )
+        .is_err());
+        assert!(validate_and_rewrite_skin_pack_css(
+            ".a { background: url(../secret.png); }",
+            &dir,
+            "http://127.0.0.1:4321/skin/tok/zerg-amp"
+        )
+        .is_err());
+        assert!(validate_and_rewrite_skin_pack_css(
+            ".a { background: url(data:image/svg+xml,<svg/>); }",
+            &dir,
+            "http://127.0.0.1:4321/skin/tok/zerg-amp"
+        )
+        .is_err());
+        assert!(validate_and_rewrite_skin_pack_css(
+            ".a { background: url(assets/bad.js); }",
+            &dir,
+            "http://127.0.0.1:4321/skin/tok/zerg-amp"
+        )
+        .is_err());
+        assert!(validate_and_rewrite_skin_pack_css(
+            ".a { background: url(assets/missing.png); }",
+            &dir,
+            "http://127.0.0.1:4321/skin/tok/zerg-amp"
+        )
+        .is_err());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
