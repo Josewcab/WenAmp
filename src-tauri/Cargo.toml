@@ -1,6 +1,6 @@
 [package]
 name = "wenamp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Minimalist Winamp-inspired audio player"
 authors = ["WenAmp"]
 edition = "2021"
