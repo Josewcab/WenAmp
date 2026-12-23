@@ -3266,7 +3266,10 @@
   });
 
   el.audio.addEventListener("pause", () => {
-    if (el.audio.src) setStatus(t("status.paused"), "");
+    const isLoadingNext = state.loadingTrackIndex >= 0 && state.loadingPlaylistId !== null;
+    if (el.audio.src && !(el.audio.ended && isLoadingNext)) {
+      setStatus(t("status.paused"), "");
+    }
     updateModeButtons();
     renderPlaylistTabs();
     wakeVisualizer();
@@ -3294,6 +3297,11 @@
   });
 
   el.audio.addEventListener("ended", () => {
+    // If another track is already loading (e.g. user clicked a song right before the current one ended),
+    // never let auto-advance hijack `state.playSeq` and override the user's selection.
+    if (state.loadingTrackIndex >= 0 && state.loadingPlaylistId !== null) {
+      return;
+    }
     const target = pickNextTarget(1);
     if (target) {
       playTrackAt(target.index, target.playlistId, target.shufflePos, { fromAutoAdvance: true });
