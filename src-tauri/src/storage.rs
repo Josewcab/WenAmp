@@ -18,6 +18,7 @@ pub struct ProjectDirs {
     pub skins_dir: PathBuf,
     pub media_dir: PathBuf,
     pub ytdlp_bin: Option<PathBuf>,
+    pub js_runtime: Option<(String, PathBuf)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,11 +133,13 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
         }
 
         let ytdlp_bin = find_local_ytdlp(&root);
+        let js_runtime = find_local_js_runtime(&root);
         return Ok(ProjectDirs {
             data_dir,
             skins_dir,
             media_dir,
             ytdlp_bin,
+            js_runtime,
         });
     }
 
@@ -161,6 +164,8 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
         };
 
         let ytdlp_bin = find_local_ytdlp(&exe_dir).or_else(|| find_local_ytdlp(&resource_dir));
+        let js_runtime =
+            find_local_js_runtime(&exe_dir).or_else(|| find_local_js_runtime(&resource_dir));
 
         let is_portable = exe_dir.join("portable.txt").is_file();
         let writable_base = if is_portable {
@@ -187,8 +192,33 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
             skins_dir,
             media_dir,
             ytdlp_bin,
+            js_runtime,
         })
     }
+}
+
+fn find_local_js_runtime(root: &Path) -> Option<(String, PathBuf)> {
+    let canon_root = fs::canonicalize(root).ok()?;
+    let candidates = [
+        ("deno", "deno.exe"),
+        ("quickjs", "qjs.exe"),
+        ("node", "node.exe"),
+    ];
+    for (kind, exe_name) in candidates {
+        let candidate = canon_root.join("bin").join("js").join(exe_name);
+        let Ok(meta) = fs::symlink_metadata(&candidate) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            continue;
+        }
+        if let Ok(canon_bin) = fs::canonicalize(&candidate) {
+            if canon_bin.starts_with(&canon_root) {
+                return Some((kind.to_string(), canon_bin));
+            }
+        }
+    }
+    None
 }
 
 fn find_local_ytdlp(root: &Path) -> Option<PathBuf> {

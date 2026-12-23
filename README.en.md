@@ -99,8 +99,9 @@ If `yt-dlp` ever needs to be swapped for another extractor or native library, th
       │
       ▼
 2. Audio candidate extraction (ytdlp.rs -> Vec<ResolvedAudio>)
-   └─ Runs yt-dlp without a shell (--ignore-config --force-ipv4 --js-runtimes node -- <url>)
-      and extracts direct HTTPS audio formats ordered by priority.
+   └─ Runs yt-dlp without a shell using modular profiles (`EXTRACTION_PROFILES`):
+      • `fast_no_js` (primary): `--no-js-runtimes` (~1.7 s, 128–160 kbps AAC/Opus, zero Node/Deno needed).
+      • `default_js_fallback` (automatic fallback): yt-dlp's default clients/runtime if the primary profile fails.
       │
       ▼
 3. Anti-SSRF validation + Start/Tail probing (lib.rs + proxy.rs)
@@ -144,6 +145,18 @@ pub struct ResolvedAudio {
 3. **Start & tail probing (`probe_stream_full`)**: checking only `bytes=0-1` is not enough because some YouTube clients serve the first 1 MB and fail with `403` afterward. Probing the last 2 bytes ensures full-length playback.
 4. **On-demand resolution + short cache**: direct URLs expire after a few hours; `app.js` caches them for 20 minutes, prefetches only the next track after 1.5 s of stable playback, and evicts entries on error.
 5. **Performance diagnostics**: extraction, `start`/`tail` probes, proxy TTFB, and UI timings are logged to `data/perf.log` (auto-rotated at 512 KB).
+
+### Future-Proof YouTube Resilience & Zero-Telemetry Diagnostic Strategy
+YouTube periodically tightens anti-scraping policies (clients, PO tokens, or JS challenges). WenAmp is architected to detect and adapt quickly **without ever phoning home or collecting telemetry**:
+
+1. **Modular extraction profiles (`EXTRACTION_PROFILES` in `src-tauri/src/ytdlp.rs`)**:
+   - **Primary (`fast_no_js`)**: runs `--no-js-runtimes` (~1.7 s, 128–160 kbps AAC/Opus, zero Node/Deno needed on user machines).
+   - **Automatic fallback (`default_js_fallback`)**: automatically escalates to `yt-dlp`'s default clients/runtime if the primary profile fails or hits `403`.
+2. **Drop-in local JS runtime hook (`bin/js/`)**:
+   - `storage.rs` automatically detects `bin/js/deno.exe`, `bin/js/qjs.exe` (QuickJS), or `bin/js/node.exe` inside WenAmp's confined folder and passes `--js-runtimes <kind>:<path>` to `yt-dlp` during fallback.
+   - No JS runtime is bundled today to keep the installer lean (~21 MB); if YouTube ever requires JS across all clients, simply drop `qjs.exe` or `deno.exe` into `bin/js/` and include it in `bundle.resources` without rewriting Rust code.
+3. **Policy-change alert + 1-click anonymous diagnostic**:
+   - When all profiles fail due to `403`, missing JS runtime, or YouTube verification, the backend logs `[extract.policy_alert]` to `data/perf.log` and the UI displays a localized alert with a **"Copy diagnostic"** button that copies a 100% anonymous 1-line summary (WenAmp version, `yt-dlp` version, `js` status, reason, and tried profiles — zero URLs or personal data) ready to share on GitHub Issues or Releases.
 
 ---
 

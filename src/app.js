@@ -97,6 +97,7 @@
     confirmModal: document.getElementById("confirm-modal"),
     confirmTitle: document.getElementById("confirm-title"),
     confirmMessage: document.getElementById("confirm-message"),
+    confirmDiag: document.getElementById("confirm-diag"),
     confirmCancel: document.getElementById("confirm-cancel"),
     confirmOk: document.getElementById("confirm-ok"),
     shortcutsModal: document.getElementById("shortcuts-modal"),
@@ -1580,7 +1581,7 @@
       state.streamCache.delete(`${track.source}:${track.target}`);
       renderTrackList();
       syncLoadingIndicators();
-      setStatus(`Error: ${String(err)}`, isCurrentlyPlaying ? "playing" : "error");
+      handleBackendPlaybackError(err, isCurrentlyPlaying);
       updateModeButtons();
     }
   }
@@ -1930,7 +1931,7 @@
       }
     } catch (err) {
       const isPlayingNow = !el.audio.paused && Boolean(el.audio.src);
-      setStatus(`Error: ${String(err)}`, isPlayingNow ? "playing" : "error");
+      handleBackendPlaybackError(err, isPlayingNow);
     } finally {
       state.isAddingUrl = false;
       syncLoadingIndicators();
@@ -2500,12 +2501,22 @@
     if (resolve) resolve(Boolean(accepted));
   }
 
-  function askConfirm({ title, message, okLabel, cancelLabel }) {
+  function askConfirm({ title, message, okLabel, cancelLabel, diagText = null, danger = true }) {
     if (!el.confirmModal) return Promise.resolve(false);
     hideContextMenu();
     el.confirmTitle.textContent = title;
     el.confirmMessage.textContent = message;
+    if (el.confirmDiag) {
+      if (diagText) {
+        el.confirmDiag.textContent = diagText;
+        el.confirmDiag.classList.remove("hidden");
+      } else {
+        el.confirmDiag.textContent = "";
+        el.confirmDiag.classList.add("hidden");
+      }
+    }
     el.confirmOk.textContent = okLabel;
+    el.confirmOk.classList.toggle("confirm-btn-danger", danger);
     el.confirmCancel.textContent = cancelLabel;
     el.confirmModal.classList.remove("hidden");
     el.confirmModal.setAttribute("aria-hidden", "false");
@@ -2513,6 +2524,32 @@
     return new Promise((resolve) => {
       activeConfirmResolve = resolve;
     });
+  }
+
+  async function handleBackendPlaybackError(err, isPlayingNow) {
+    const raw = String(err || "");
+    if (raw.startsWith("POLICY_ALERT::")) {
+      const parts = raw.split("::");
+      const diag = parts[1] || "WenAmp | policy_alert";
+      const detail = parts.slice(2).join("::") || raw;
+      setStatus(`${t("alert.yt_title")} — ${detail}`, isPlayingNow ? "playing" : "error");
+      const shouldCopy = await askConfirm({
+        title: t("alert.yt_title"),
+        message: t("alert.yt_msg"),
+        diagText: diag,
+        okLabel: t("alert.copy_diag"),
+        cancelLabel: t("help.close"),
+        danger: false,
+      });
+      if (shouldCopy) {
+        navigator.clipboard
+          ?.writeText(diag)
+          .then(() => setStatus(t("alert.diag_copied")))
+          .catch(() => setStatus(t("status.copy_failed"), "error"));
+      }
+      return;
+    }
+    setStatus(`Error: ${raw}`, isPlayingNow ? "playing" : "error");
   }
 
   el.confirmCancel.addEventListener("click", () => closeConfirmModal(false));

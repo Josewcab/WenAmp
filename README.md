@@ -102,8 +102,9 @@ Si en el futuro hiciera falta sustituir `yt-dlp` por otra librería, extractor n
       │
       ▼
 2. Extracción de candidatos de audio (ytdlp.rs -> Vec<ResolvedAudio>)
-   └─ Ejecuta yt-dlp sin shell (--ignore-config --force-ipv4 --js-runtimes node -- <url>)
-      y extrae todos los formatos directos HTTPS con audio ordenados por prioridad.
+   └─ Ejecuta yt-dlp sin shell usando perfiles modulares (`EXTRACTION_PROFILES`):
+      • `fast_no_js` (primario): `--no-js-runtimes` (~1,7 s, 128–160 kbps AAC/Opus, sin Node/Deno).
+      • `default_js_fallback` (respaldo automático): clientes y runtime por defecto de yt-dlp si el primario falla.
       │
       ▼
 3. Validación anti-SSRF + Sondeo de principio y final (lib.rs + proxy.rs)
@@ -147,6 +148,18 @@ pub struct ResolvedAudio {
 3. **Verificación de inicio y cola (`probe_stream_full`)**: probar solo `bytes=0-1` no basta en YouTube, porque algunos clientes sirven el primer MB y devuelven `403` después. Sondear también los últimos 2 bytes garantiza que la canción entera es accesible.
 4. **Resolución bajo demanda + caché temporal**: las URLs directas caducan al cabo de unas horas; `app.js` las cachea en memoria 20 minutos, precarga solo la pista siguiente tras 1,5 s de reproducción estable y borra la entrada si ocurre un error.
 5. **Diagnóstico de rendimiento**: todas las fases (extracción, sondeo `start`/`tail`, TTFB del proxy y tiempos de UI) se registran en `data/perf.log` (rotado automáticamente a 512 KB).
+
+### Estrategia de resiliencia frente a futuros cambios de YouTube (Zero-Telemetry)
+YouTube modifica periódicamente sus requisitos anti-scraping (clientes, PO-tokens o retos JavaScript). WenAmp está preparado para detectarlo y adaptarse con mínimo mantenimiento **sin enviar telemetría a ningún servidor**:
+
+1. **Perfiles modulares (`EXTRACTION_PROFILES` en `src-tauri/src/ytdlp.rs`)**:
+   - **Primario (`fast_no_js`)**: usa `--no-js-runtimes` para extraer en ~1,7 s a 128–160 kbps sin requerir Node.js ni Deno en el equipo del usuario.
+   - **Respaldo automático (`default_js_fallback`)**: si el primario falla o devuelve `403`, escala automáticamente a los clientes por defecto de `yt-dlp`.
+2. **Enchufe preparado para runtime JS local (`bin/js/`)**:
+   - `storage.rs` detecta automáticamente `bin/js/deno.exe`, `bin/js/qjs.exe` (QuickJS) o `bin/js/node.exe` si existen dentro de la carpeta de la aplicación y se los pasa a `yt-dlp` únicamente en el perfil de respaldo (`--js-runtimes <tipo>:<ruta>`).
+   - Hoy no se empaqueta ningún runtime JS para mantener el instalador ligero (~21 MB); si YouTube pasara a exigir JS obligatorio en todos los clientes, basta colocar `qjs.exe` o `deno.exe` en `bin/js/` y añadirlo a `bundle.resources` sin reescribir lógica.
+3. **Alerta de cambio de política + diagnóstico anónimo de 1 clic**:
+   - Si todos los perfiles fallan por `403`, falta de runtime JS o verificación de YouTube, el backend registra `[extract.policy_alert]` en `data/perf.log` y la interfaz muestra un aviso con un botón **"Copiar diagnóstico"** que genera una línea 100% anónima (versión de WenAmp, versión de `yt-dlp`, estado de `js`, motivo y perfiles probados — sin URLs ni datos personales) lista para pegar en GitHub Issues o Releases.
 
 ---
 

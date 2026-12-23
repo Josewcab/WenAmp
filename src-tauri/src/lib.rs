@@ -9,6 +9,7 @@ use perflog::PerfLogger;
 use proxy::{ProxyState, RegisteredStream};
 use security::safe_resolve_inside;
 use serde::{Deserialize, Serialize};
+use std::sync::RwLock;
 use std::time::Instant;
 use storage::{ProjectDirs, SavedState, SkinInfo, DEFAULT_UI_SCALE};
 use tauri::{LogicalSize, Manager, PhysicalPosition, State};
@@ -18,6 +19,53 @@ struct AppState {
     dirs: ProjectDirs,
     proxy: ProxyState,
     perf: PerfLogger,
+    ytdlp_version: RwLock<String>,
+}
+
+fn detect_policy_issue(err: &str) -> Option<&'static str> {
+    let lower = err.to_ascii_lowercase();
+    if lower.contains("javascript runtime")
+        || lower.contains("n challenge")
+        || lower.contains("nsig")
+        || lower.contains("ejs")
+    {
+        return Some("no_js_runtime");
+    }
+    if lower.contains("po token") || lower.contains("sign in to confirm") {
+        return Some("po_token_or_verify");
+    }
+    if lower.contains(":403") || lower.contains("http error 403") || lower.contains("forbidden") {
+        return Some("http_403_all");
+    }
+    None
+}
+
+fn build_anonymous_diagnostic(
+    state: &AppState,
+    reason: &str,
+    profiles: &[&str],
+) -> String {
+    let ytdlp_ver = state
+        .ytdlp_version
+        .read()
+        .map(|v| v.clone())
+        .unwrap_or_else(|_| "unknown".to_string());
+    let js_tag = state
+        .dirs
+        .js_runtime
+        .as_ref()
+        .map(|(k, _)| format!("local:{}", k))
+        .unwrap_or_else(|| "none".to_string());
+    let diag = format!(
+        "WenAmp v{} | yt-dlp {} | js={} | reason={} | profiles={}",
+        env!("CARGO_PKG_VERSION"),
+        ytdlp_ver,
+        js_tag,
+        reason,
+        profiles.join("->")
+    );
+    state.perf.log("extract.policy_alert", &diag);
+    diag
 }
 
 #[derive(Debug, Serialize)]
@@ -112,7 +160,11 @@ async fn pick_and_register_working(
 
 #[tauri::command]
 async fn check_ytdlp(state: State<'_, AppState>) -> Result<String, String> {
-    ytdlp::check_ytdlp_version(state.dirs.ytdlp_bin.as_deref(), &state.perf).await
+    let ver = ytdlp::check_ytdlp_version(state.dirs.ytdlp_bin.as_deref(), &state.perf).await?;
+    if let Ok(mut guard) = state.ytdlp_version.write() {
+        *guard = ver.clone();
+    }
+    Ok(ver)
 }
 
 #[tauri::command]
@@ -140,8 +192,20 @@ async fn resolve_playlist(
     }
 
     // Standard extraction via yt-dlp (reuses pre-resolved stream for single videos)
-    let extracted =
-        ytdlp::resolve_playlist(&url, state.dirs.ytdlp_bin.as_deref(), &state.perf).await?;
+    let extracted = ytdlp::resolve_playlist(
+        &url,
+        state.dirs.ytdlp_bin.as_deref(),
+        state.dirs.js_runtime.as_ref(),
+        &state.perf,
+    )
+    .await
+    .map_err(|err| {
+        if let Some(reason) = detect_policy_issue(&err) {
+            let diag = build_anonymous_diagnostic(&state, reason, &["fast_no_js", "default_js_fallback"]);
+            return format!("POLICY_ALERT::{}::{}", diag, err);
+        }
+        err
+    })?;
     let pre_resolved = if !extracted.pre_resolved_candidates.is_empty() {
         match pick_and_register_working(&state, extracted.pre_resolved_candidates).await {
             Ok((winner, stream_url)) => Some(PreparedTrack {
@@ -187,11 +251,56 @@ async fn prepare_track(
         }
         "remote" => {
             let ytdlp_bin = state.dirs.ytdlp_bin.as_deref();
-            let max_attempts = if allow_retry.unwrap_or(true) { 3 } else { 1 };
+            let do_retry = allow_retry.unwrap_or(true);
+            // Try fast_no_js first (~1.7s, 128-160 kbps, zero Node/Deno needed).
+            // On explicit user clicks, automatically escalate through fallback profiles if needed.
+            let profiles: Vec<ytdlp::ExtractionProfile> = if do_retry {
+                let mut seq = Vec::new();
+                seq.push(ytdlp::EXTRACTION_PROFILES[0]);
+                if ytdlp::EXTRACTION_PROFILES.len() > 1 {
+                    seq.push(ytdlp::EXTRACTION_PROFILES[1]);
+                }
+                seq.push(ytdlp::EXTRACTION_PROFILES[0]);
+                seq
+            } else {
+                vec![ytdlp::EXTRACTION_PROFILES[0]]
+            };
+
             let mut last_err = String::new();
-            for attempt in 0..max_attempts {
-                let candidates =
-                    ytdlp::resolve_audio_candidates(&track.target, ytdlp_bin, &state.perf).await?;
+            let mut failed_profiles: Vec<&str> = Vec::new();
+
+            for (attempt, profile) in profiles.iter().copied().enumerate() {
+                if attempt > 0 {
+                    state.perf.log(
+                        "prepare_track.fallback",
+                        &format!(
+                            "attempt={}/{} profile={} prev_err={}",
+                            attempt + 1,
+                            profiles.len(),
+                            profile.name,
+                            last_err
+                        ),
+                    );
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+
+                let candidates = match ytdlp::resolve_audio_candidates_for_profile(
+                    &track.target,
+                    ytdlp_bin,
+                    state.dirs.js_runtime.as_ref(),
+                    &state.perf,
+                    profile,
+                )
+                .await
+                {
+                    Ok(c) => c,
+                    Err(e) => {
+                        failed_profiles.push(profile.name);
+                        last_err = e;
+                        continue;
+                    }
+                };
+
                 match pick_and_register_working(&state, candidates).await {
                     Ok((resolved, stream_url)) => {
                         return Ok(PreparedTrack {
@@ -211,18 +320,22 @@ async fn prepare_track(
                         });
                     }
                     Err(e) => {
+                        failed_profiles.push(profile.name);
                         last_err = e;
-                        if attempt + 1 < max_attempts {
-                            state.perf.log(
-                                "prepare_track.retry",
-                                &format!("attempt={}/{} backoff_ms=300", attempt + 1, max_attempts),
-                            );
-                            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-                        }
                     }
                 }
             }
-            Err(last_err)
+
+            if let Some(reason) = detect_policy_issue(&last_err) {
+                let diag = build_anonymous_diagnostic(&state, reason, &failed_profiles);
+                return Err(format!("POLICY_ALERT::{}::{}", diag, last_err));
+            }
+
+            Err(format!(
+                "{} [perfiles probados: {} — si persiste, actualiza yt-dlp (-U) o revisa data/perf.log]",
+                last_err,
+                failed_profiles.join(" -> ")
+            ))
         }
         _ => Err("Tipo de pista no soportado.".to_string()),
     }
@@ -520,13 +633,26 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
             let perf = PerfLogger::new(&dirs.data_dir)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
-            perf.log("app.start", "WenAmp initialized");
+            let js_tag = dirs
+                .js_runtime
+                .as_ref()
+                .map(|(k, _)| k.as_str())
+                .unwrap_or("none");
+            perf.log(
+                "app.start",
+                &format!("WenAmp v{} initialized (local_js={})", env!("CARGO_PKG_VERSION"), js_tag),
+            );
 
             let media_dir = dirs.media_dir.clone();
             let proxy = tauri::async_runtime::block_on(ProxyState::start(media_dir, perf.clone()))
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
 
-            app.manage(AppState { dirs, proxy, perf });
+            app.manage(AppState {
+                dirs,
+                proxy,
+                perf,
+                ytdlp_version: RwLock::new("unknown".to_string()),
+            });
             if let Some(main_win) = app.get_webview_window("main") {
                 let _ = main_win.set_zoom(DEFAULT_UI_SCALE);
                 let _ = main_win.set_min_size(Some(LogicalSize::new(

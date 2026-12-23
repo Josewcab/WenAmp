@@ -3,7 +3,7 @@ use crate::security::{audio_mime_for_extension, validate_https_url, verify_host_
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tokio::process::Command;
 use tokio::time::timeout;
@@ -11,6 +11,46 @@ use url::Url;
 
 const YTDLP_TIMEOUT_SECS: u64 = 45;
 const MAX_FORMAT_CANDIDATES: usize = 8;
+
+/// Modular yt-dlp extraction profiles, tried in order.
+/// If YouTube changes policies in the future, adjust ONLY this table:
+/// 1. `fast_no_js`: skips slow JS challenge solvers (~1.7 s), unlocks 128-160 kbps (itag 140/251)
+///    via non-JS clients (e.g. VISIONOS) with zero Node/Deno dependency.
+/// 2. `default_js_fallback`: automatic safety net letting yt-dlp use its built-in default clients
+///    and any available JS runtime if `fast_no_js` fails or returns 0 playable streams.
+#[derive(Debug, Clone, Copy)]
+pub struct ExtractionProfile {
+    pub name: &'static str,
+    pub use_js_runtime: bool,
+    pub extra_args: &'static [&'static str],
+}
+
+pub const EXTRACTION_PROFILES: &[ExtractionProfile] = &[
+    ExtractionProfile {
+        name: "fast_no_js",
+        use_js_runtime: false,
+        extra_args: &["--no-js-runtimes"],
+    },
+    ExtractionProfile {
+        name: "default_js_fallback",
+        use_js_runtime: true,
+        extra_args: &[],
+    },
+];
+
+fn apply_profile_args(
+    cmd: &mut Command,
+    profile: ExtractionProfile,
+    js_runtime: Option<&(String, PathBuf)>,
+) {
+    cmd.args(profile.extra_args);
+    if profile.use_js_runtime {
+        if let Some((kind, path)) = js_runtime {
+            cmd.arg("--js-runtimes")
+                .arg(format!("{}:{}", kind, path.display()));
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrackItem {
@@ -89,6 +129,7 @@ pub async fn check_ytdlp_version(
 pub async fn resolve_playlist(
     raw_url: &str,
     ytdlp_bin: Option<&Path>,
+    js_runtime: Option<&(String, PathBuf)>,
     perf: &PerfLogger,
 ) -> Result<PlaylistExtraction, String> {
     let t_total = Instant::now();
@@ -98,13 +139,34 @@ pub async fn resolve_playlist(
     verify_host_not_private(&url).await?;
     let dns_ms = t_dns.elapsed().as_millis();
 
+    let mut active_profile = EXTRACTION_PROFILES[0];
     let t_yt = Instant::now();
-    let output = run_playlist_query(url.as_str(), ytdlp_bin).await?;
-    let yt_ms = t_yt.elapsed().as_millis();
+    let mut output = run_playlist_query(url.as_str(), ytdlp_bin, js_runtime, active_profile).await?;
+    let mut yt_ms = t_yt.elapsed().as_millis();
+
+    if !output.status.success() && EXTRACTION_PROFILES.len() > 1 {
+        let first_err = collect_stderr(&output.stderr);
+        perf.log(
+            "resolve_playlist.fallback",
+            &format!(
+                "from={} to={} err={}",
+                active_profile.name,
+                EXTRACTION_PROFILES[1].name,
+                first_err.split(" | ").next().unwrap_or("unknown")
+            ),
+        );
+        active_profile = EXTRACTION_PROFILES[1];
+        let t_fb = Instant::now();
+        output = run_playlist_query(url.as_str(), ytdlp_bin, js_runtime, active_profile).await?;
+        yt_ms = t_fb.elapsed().as_millis();
+    }
 
     let stderr_str = collect_stderr(&output.stderr);
     if !stderr_str.is_empty() {
-        perf.log("resolve_playlist.stderr", &stderr_str);
+        perf.log(
+            "resolve_playlist.stderr",
+            &format!("profile={} {}", active_profile.name, stderr_str),
+        );
     }
 
     if !output.status.success() {
@@ -115,7 +177,8 @@ pub async fn resolve_playlist(
         perf.log(
             "resolve_playlist.error",
             &format!(
-                "host={} dns_ms={} yt_ms={} total_ms={} err={}",
+                "profile={} host={} dns_ms={} yt_ms={} total_ms={} err={}",
+                active_profile.name,
                 url.host_str().unwrap_or("-"),
                 dns_ms,
                 yt_ms,
@@ -123,7 +186,10 @@ pub async fn resolve_playlist(
                 first_line
             ),
         );
-        return Err(format!("yt-dlp no pudo leer la URL: {}", first_line));
+        return Err(format!(
+            "yt-dlp no pudo leer la URL (perfil {}): {} — Si YouTube cambió sus métodos, actualiza yt-dlp (-U).",
+            active_profile.name, first_line
+        ));
     }
 
     let stdout_bytes = output.stdout.len();
@@ -284,6 +350,8 @@ pub async fn resolve_playlist(
 async fn run_playlist_query(
     url: &str,
     ytdlp_bin: Option<&Path>,
+    js_runtime: Option<&(String, PathBuf)>,
+    profile: ExtractionProfile,
 ) -> Result<std::process::Output, String> {
     let mut cmd = new_ytdlp_command(ytdlp_bin);
     cmd.args([
@@ -293,8 +361,9 @@ async fn run_playlist_query(
         "--no-write-subs",
         "--no-write-auto-subs",
         "--force-ipv4",
-        "--js-runtimes",
-        "node",
+    ]);
+    apply_profile_args(&mut cmd, profile, js_runtime);
+    cmd.args([
         "--socket-timeout",
         "10",
         "--flat-playlist",
@@ -340,10 +409,12 @@ fn is_valid_yt_id(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-pub async fn resolve_audio_candidates(
+pub async fn resolve_audio_candidates_for_profile(
     raw_url: &str,
     ytdlp_bin: Option<&Path>,
+    js_runtime: Option<&(String, PathBuf)>,
     perf: &PerfLogger,
+    profile: ExtractionProfile,
 ) -> Result<Vec<ResolvedAudio>, String> {
     let t_total = Instant::now();
     let url = validate_https_url(raw_url)?;
@@ -353,12 +424,15 @@ pub async fn resolve_audio_candidates(
     let dns_ms = t_dns.elapsed().as_millis();
 
     let t_yt = Instant::now();
-    let output = run_audio_query(url.as_str(), ytdlp_bin).await?;
+    let output = run_audio_query(url.as_str(), ytdlp_bin, js_runtime, profile).await?;
     let yt_ms = t_yt.elapsed().as_millis();
 
     let stderr_str = collect_stderr(&output.stderr);
     if !stderr_str.is_empty() {
-        perf.log("resolve_audio.stderr", &stderr_str);
+        perf.log(
+            "resolve_audio.stderr",
+            &format!("profile={} {}", profile.name, stderr_str),
+        );
     }
 
     if !output.status.success() {
@@ -369,7 +443,8 @@ pub async fn resolve_audio_candidates(
         perf.log(
             "resolve_audio.error",
             &format!(
-                "host={} dns_ms={} yt_ms={} total_ms={} err={}",
+                "profile={} host={} dns_ms={} yt_ms={} total_ms={} err={}",
+                profile.name,
                 url.host_str().unwrap_or("-"),
                 dns_ms,
                 yt_ms,
@@ -377,7 +452,10 @@ pub async fn resolve_audio_candidates(
                 first_line
             ),
         );
-        return Err(format!("No se pudo extraer el audio: {}", first_line));
+        return Err(format!(
+            "No se pudo extraer el audio (perfil {}): {}",
+            profile.name, first_line
+        ));
     }
 
     let stdout_bytes = output.stdout.len();
@@ -389,13 +467,22 @@ pub async fn resolve_audio_candidates(
     let candidates = collect_audio_candidates(&json);
     let summary: Vec<String> = candidates
         .iter()
-        .map(|c| format!("{}:{}:{}", c.format_id, c.content_type, c.client_tag))
+        .map(|c| {
+            format!(
+                "{}:{}k:{}:{}",
+                c.format_id,
+                c.bitrate.unwrap_or(0),
+                c.content_type,
+                c.client_tag
+            )
+        })
         .collect();
 
     perf.log(
         "resolve_audio.candidates",
         &format!(
-            "host={} count={} list=[{}] dns_ms={} yt_ms={} parse_ms={} json_kb={} total_ms={}",
+            "profile={} host={} count={} list=[{}] dns_ms={} yt_ms={} parse_ms={} json_kb={} total_ms={}",
+            profile.name,
             url.host_str().unwrap_or("-"),
             candidates.len(),
             summary.join(","),
@@ -408,7 +495,10 @@ pub async fn resolve_audio_candidates(
     );
 
     if candidates.is_empty() {
-        return Err("No se encontraron formatos directos HTTPS con audio.".to_string());
+        return Err(format!(
+            "No se encontraron formatos directos HTTPS con audio (perfil {}).",
+            profile.name
+        ));
     }
 
     Ok(candidates)
@@ -417,6 +507,8 @@ pub async fn resolve_audio_candidates(
 async fn run_audio_query(
     url: &str,
     ytdlp_bin: Option<&Path>,
+    js_runtime: Option<&(String, PathBuf)>,
+    profile: ExtractionProfile,
 ) -> Result<std::process::Output, String> {
     let mut cmd = new_ytdlp_command(ytdlp_bin);
     cmd.args([
@@ -426,8 +518,9 @@ async fn run_audio_query(
         "--no-write-subs",
         "--no-write-auto-subs",
         "--force-ipv4",
-        "--js-runtimes",
-        "node",
+    ]);
+    apply_profile_args(&mut cmd, profile, js_runtime);
+    cmd.args([
         "--socket-timeout",
         "10",
         "--no-playlist",

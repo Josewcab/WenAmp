@@ -2103,6 +2103,24 @@ body {
   word-break: break-word;
 }
 
+.confirm-diag {
+  margin: 0 11px 8px;
+  padding: 6px 8px;
+  background: var(--lcd-bg);
+  color: var(--lcd-text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.35;
+  word-break: break-all;
+  user-select: text;
+}
+
+.confirm-diag.hidden {
+  display: none;
+}
+
 .confirm-actions {
   display: flex;
   align-items: center;
