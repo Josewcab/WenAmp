@@ -2101,6 +2101,7 @@ body {
   line-height: 1.45;
   color: var(--text);
   word-break: break-word;
+  white-space: pre-line;
 }
 
 .confirm-diag {
@@ -2143,6 +2144,10 @@ body {
   font-weight: 700;
   cursor: pointer;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.confirm-btn.hidden {
+  display: none;
 }
 
 .confirm-btn:hover {

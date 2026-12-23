@@ -136,6 +136,9 @@
     activePlaylistId: "default",
     playingPlaylistId: null,
     loadingPlaylistId: null,
+    shufflePlaylistId: null,
+    shuffleOrder: [],
+    shufflePos: -1,
     lastTrackPlaylistId: null,
     lastTrackId: null,
     renamingPlaylistId: null,
@@ -719,9 +722,179 @@
     }
   }
 
+  // Canonical deduplication helpers (detects duplicate YouTube video IDs before any network fetch)
+  function extractYoutubeVideoId(rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      const host = u.hostname.toLowerCase();
+      if (host === "youtu.be") {
+        const seg = u.pathname.replace(/^\/+/, "").split("/")[0];
+        if (seg && /^[A-Za-z0-9_-]{11}$/.test(seg)) return seg;
+      }
+      if (
+        host === "youtube.com" ||
+        host === "www.youtube.com" ||
+        host === "m.youtube.com" ||
+        host === "music.youtube.com"
+      ) {
+        const v = u.searchParams.get("v");
+        if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+        const m = u.pathname.match(/^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})(?:\/|$)/);
+        if (m) return m[1];
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function isYoutubePlaylistUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      const host = u.hostname.toLowerCase();
+      if (
+        host !== "youtube.com" &&
+        host !== "www.youtube.com" &&
+        host !== "m.youtube.com" &&
+        host !== "music.youtube.com" &&
+        host !== "youtu.be"
+      ) {
+        return false;
+      }
+      const list = u.searchParams.get("list") || "";
+      if (!list) return false;
+      if (u.pathname.startsWith("/playlist")) return true;
+      return /^(PL|OLAK|UU|FL|LL|WL)/.test(list);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function canonicalTrackKey(source, target) {
+    const cleanTarget = String(target || "").trim();
+    if (source === "local") {
+      return `local:${cleanTarget.toLowerCase()}`;
+    }
+    const ytId = extractYoutubeVideoId(cleanTarget);
+    if (ytId) return `yt:${ytId}`;
+    try {
+      const u = new URL(cleanTarget);
+      u.hash = "";
+      return `url:${u.origin.toLowerCase()}${u.pathname.replace(/\/+$/, "")}${u.search}`;
+    } catch (_) {
+      return `remote:${cleanTarget}`;
+    }
+  }
+
+  // Virtual Shuffle Queue (lightweight Fisher-Yates index permutation: zero repeats per cycle)
+  function shuffleInPlace(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  function clearShuffleQueue() {
+    state.shufflePlaylistId = null;
+    state.shuffleOrder = [];
+    state.shufflePos = -1;
+  }
+
+  function buildShuffleOrder(pl, anchorIdx = -1, avoidFirstIdx = -1) {
+    if (!pl || pl.tracks.length === 0) {
+      clearShuffleQueue();
+      return;
+    }
+    const n = pl.tracks.length;
+    if (anchorIdx >= 0 && anchorIdx < n) {
+      const rest = [];
+      for (let i = 0; i < n; i++) {
+        if (i !== anchorIdx) rest.push(i);
+      }
+      shuffleInPlace(rest);
+      state.shufflePlaylistId = pl.id;
+      state.shuffleOrder = [anchorIdx, ...rest];
+      state.shufflePos = 0;
+    } else {
+      const all = Array.from({ length: n }, (_, i) => i);
+      shuffleInPlace(all);
+      if (n > 1 && avoidFirstIdx >= 0 && all[0] === avoidFirstIdx) {
+        const swapAt = 1 + Math.floor(Math.random() * (n - 1));
+        const tmp = all[0];
+        all[0] = all[swapAt];
+        all[swapAt] = tmp;
+      }
+      state.shufflePlaylistId = pl.id;
+      state.shuffleOrder = all;
+      state.shufflePos = -1;
+    }
+  }
+
+  function ensureShuffleQueue(pl) {
+    if (!state.shuffle || !pl || pl.tracks.length === 0) return false;
+    if (state.shufflePlaylistId !== pl.id || state.shuffleOrder.length !== pl.tracks.length) {
+      const anchor =
+        pl.id === state.playingPlaylistId &&
+        state.currentTrackIndex >= 0 &&
+        state.currentTrackIndex < pl.tracks.length
+          ? state.currentTrackIndex
+          : -1;
+      buildShuffleOrder(pl, anchor);
+    }
+    return true;
+  }
+
+  function insertIntoShufflePending(pl, startNewIdx, count) {
+    if (!state.shuffle || !pl || count <= 0) return;
+    if (state.shufflePlaylistId !== pl.id) return;
+    for (let k = 0; k < count; k++) {
+      const trackIdx = startNewIdx + k;
+      const minPos = Math.max(0, state.shufflePos + 1);
+      const span = state.shuffleOrder.length - minPos + 1;
+      const insertAt = minPos + Math.floor(Math.random() * Math.max(1, span));
+      state.shuffleOrder.splice(insertAt, 0, trackIdx);
+    }
+  }
+
+  function syncShuffleOnPlay(pl, index, explicitPos = null) {
+    if (!state.shuffle || !pl) return;
+    if (state.shufflePlaylistId !== pl.id || state.shuffleOrder.length !== pl.tracks.length) {
+      buildShuffleOrder(pl, index);
+      return;
+    }
+    if (
+      explicitPos !== null &&
+      explicitPos >= 0 &&
+      explicitPos < state.shuffleOrder.length &&
+      state.shuffleOrder[explicitPos] === index
+    ) {
+      state.shufflePos = explicitPos;
+      return;
+    }
+    const existingPos = state.shuffleOrder.indexOf(index);
+    if (existingPos === -1) {
+      buildShuffleOrder(pl, index);
+      return;
+    }
+    if (existingPos === state.shufflePos) return;
+    if (existingPos > state.shufflePos) {
+      state.shuffleOrder.splice(existingPos, 1);
+      const nextPos = state.shufflePos + 1;
+      state.shuffleOrder.splice(nextPos, 0, index);
+      state.shufflePos = nextPos;
+    } else {
+      // User manually re-clicked an already-played track: keep unplayed pool intact
+      state.shuffleOrder.splice(existingPos, 1);
+      const targetPos = Math.max(0, state.shufflePos);
+      state.shuffleOrder.splice(targetPos, 0, index);
+      state.shufflePos = targetPos;
+    }
+  }
+
   function computePlaylistRemaining(currentSec) {
     const pl = getPlayingPlaylist() || getActivePlaylist();
-    if (pl.tracks.length === 0) return 0;
+    if (!pl || pl.tracks.length === 0) return 0;
 
     if (
       pl.id !== state.playingPlaylistId ||
@@ -742,6 +915,17 @@
           ? activeTrack.duration
           : 0;
     let remaining = Math.max(0, activeDur - currentSec);
+
+    if (state.shuffle && ensureShuffleQueue(pl)) {
+      for (let p = state.shufflePos + 1; p < state.shuffleOrder.length; p++) {
+        const idx = state.shuffleOrder[p];
+        const d = pl.tracks[idx]?.duration;
+        if (Number.isFinite(d) && d > 0) {
+          remaining += d;
+        }
+      }
+      return remaining;
+    }
 
     for (let i = state.currentTrackIndex + 1; i < pl.tracks.length; i++) {
       const d = pl.tracks[i].duration;
@@ -974,6 +1158,9 @@
     }
     if (pl.id === state.loadingPlaylistId) {
       state.loadingTrackIndex = remapIndex(state.loadingTrackIndex);
+    }
+    if (state.shuffle && state.shufflePlaylistId === pl.id) {
+      state.shuffleOrder = state.shuffleOrder.map(remapIndex);
     }
     renderTrackList();
     scheduleSave();
@@ -1472,18 +1659,61 @@
     prefetchTimer = null;
   }
 
+  function getUpcomingTrackIndices(pl, currentIdx, maxCount = 2) {
+    if (!pl || pl.tracks.length <= 1) return [];
+    const upcoming = [];
+
+    if (state.shuffle && ensureShuffleQueue(pl)) {
+      for (let step = 1; step <= maxCount; step++) {
+        const pos = state.shufflePos + step;
+        if (pos < state.shuffleOrder.length) {
+          const idx = state.shuffleOrder[pos];
+          if (idx !== currentIdx && !upcoming.includes(idx)) {
+            upcoming.push(idx);
+          }
+        }
+      }
+      return upcoming;
+    }
+
+    for (let step = 1; step <= maxCount; step++) {
+      let idx = currentIdx + step;
+      if (idx >= pl.tracks.length) {
+        if (state.repeatMode === "all") {
+          idx = idx % pl.tracks.length;
+        } else {
+          break;
+        }
+      }
+      if (idx !== currentIdx && !upcoming.includes(idx)) {
+        upcoming.push(idx);
+      }
+    }
+    return upcoming;
+  }
+
   function schedulePrefetchNext(currentIdx, seq, playlistId = state.playingPlaylistId) {
     cancelPendingPrefetch();
     const pl = state.playlists.find((p) => p.id === playlistId) || getPlayingPlaylist();
-    if (!pl || pl.tracks.length <= 1 || state.shuffle) return;
-    const nextIdx = (currentIdx + 1) % pl.tracks.length;
-    const nextTrack = pl.tracks[nextIdx];
-    if (!nextTrack || nextTrack.source !== "remote") return;
+    if (!pl || pl.tracks.length <= 1) return;
+    if (state.repeatMode === "one") return;
 
-    // Wait 1.5s before prefetching so rapid track-skipping never bursts yt-dlp requests
-    prefetchTimer = setTimeout(() => {
+    const upcoming = getUpcomingTrackIndices(pl, currentIdx, 2)
+      .map((i) => pl.tracks[i])
+      .filter((tr) => tr && tr.source === "remote");
+    if (upcoming.length === 0) return;
+
+    // Wait 1.5s before prefetching +1, then chain +2 sequentially (no parallel yt-dlp burst / 403)
+    prefetchTimer = setTimeout(async () => {
       if (seq !== state.playSeq || el.audio.paused) return;
-      resolveStreamCached(nextTrack, false).catch(() => {});
+      try {
+        await resolveStreamCached(upcoming[0], false);
+      } catch (_) {}
+      if (!upcoming[1] || seq !== state.playSeq || el.audio.paused) return;
+      prefetchTimer = setTimeout(() => {
+        if (seq !== state.playSeq || el.audio.paused) return;
+        resolveStreamCached(upcoming[1], false).catch(() => {});
+      }, 600);
     }, 1500);
   }
 
@@ -1496,7 +1726,7 @@
     return `${artist}${track.title}`.toUpperCase();
   }
 
-  async function playTrackAt(index, playlistId = null) {
+  async function playTrackAt(index, playlistId = null, targetShufflePos = null) {
     const pl = playlistId
       ? state.playlists.find((p) => p.id === playlistId) || getActivePlaylist()
       : getActivePlaylist();
@@ -1539,6 +1769,9 @@
       state.loadingTrackIndex = -1;
       state.playingPlaylistId = pl.id;
       state.currentTrackIndex = index;
+      if (state.shuffle) {
+        syncShuffleOnPlay(pl, index, targetShufflePos);
+      }
       state.lastTrackPlaylistId = pl.id;
       state.lastTrackId = track.id;
       scheduleSave();
@@ -1593,6 +1826,7 @@
     state.currentTrackIndex = -1;
     state.loadingPlaylistId = null;
     state.loadingTrackIndex = -1;
+    clearShuffleQueue();
     el.audio.pause();
     el.audio.removeAttribute("src");
     el.audio.load();
@@ -1607,35 +1841,71 @@
     updateMediaSession(null);
   }
 
-  function pickNextIndex(step = 1) {
+  function pickNextTarget(step = 1) {
     const pl = getPlayingPlaylist() || getActivePlaylist();
-    if (!pl || pl.tracks.length === 0) return -1;
+    if (!pl || pl.tracks.length === 0) return null;
     const isPlayingThis = pl.id === state.playingPlaylistId;
     const curIdx = isPlayingThis ? state.currentTrackIndex : -1;
+
     if (state.repeatMode === "one" && step === 1 && curIdx >= 0) {
-      return curIdx;
+      return { index: curIdx, playlistId: pl.id, shufflePos: state.shuffle ? state.shufflePos : null };
     }
-    if (state.shuffle && pl.tracks.length > 1) {
-      let pick = curIdx;
-      while (pick === curIdx) {
-        pick = Math.floor(Math.random() * pl.tracks.length);
+
+    if (state.shuffle && ensureShuffleQueue(pl)) {
+      if (step >= 0) {
+        const nextPos = state.shufflePos + 1;
+        if (nextPos < state.shuffleOrder.length) {
+          return { index: state.shuffleOrder[nextPos], playlistId: pl.id, shufflePos: nextPos };
+        }
+        if (state.repeatMode === "all") {
+          buildShuffleOrder(pl, -1, curIdx);
+          if (state.shuffleOrder.length > 0) {
+            return { index: state.shuffleOrder[0], playlistId: pl.id, shufflePos: 0 };
+          }
+        }
+        return null;
+      } else {
+        const prevPos = state.shufflePos - 1;
+        if (prevPos >= 0) {
+          return { index: state.shuffleOrder[prevPos], playlistId: pl.id, shufflePos: prevPos };
+        }
+        if (state.repeatMode === "all" && state.shuffleOrder.length > 0) {
+          const lastPos = state.shuffleOrder.length - 1;
+          return { index: state.shuffleOrder[lastPos], playlistId: pl.id, shufflePos: lastPos };
+        }
+        return state.shuffleOrder.length > 0
+          ? { index: state.shuffleOrder[0], playlistId: pl.id, shufflePos: 0 }
+          : null;
       }
-      return pick;
     }
+
     const next = curIdx + step;
     if (next >= pl.tracks.length) {
-      return state.repeatMode === "all" ? 0 : -1;
+      return state.repeatMode === "all" ? { index: 0, playlistId: pl.id, shufflePos: null } : null;
     }
     if (next < 0) {
-      return state.repeatMode === "all" ? pl.tracks.length - 1 : 0;
+      return state.repeatMode === "all"
+        ? { index: pl.tracks.length - 1, playlistId: pl.id, shufflePos: null }
+        : { index: 0, playlistId: pl.id, shufflePos: null };
     }
-    return next;
+    return { index: next, playlistId: pl.id, shufflePos: null };
   }
 
   function removeTrack(idx) {
     const pl = getActivePlaylist();
     if (idx < 0 || idx >= pl.tracks.length) return;
     pl.tracks.splice(idx, 1);
+
+    if (state.shuffle && state.shufflePlaylistId === pl.id) {
+      const removedPos = state.shuffleOrder.indexOf(idx);
+      if (removedPos !== -1) {
+        state.shuffleOrder.splice(removedPos, 1);
+        if (removedPos <= state.shufflePos) {
+          state.shufflePos--;
+        }
+      }
+      state.shuffleOrder = state.shuffleOrder.map((i) => (i > idx ? i - 1 : i));
+    }
 
     if (pl.id === state.loadingPlaylistId) {
       if (idx === state.loadingTrackIndex) {
@@ -1879,10 +2149,37 @@
     renderPlaylistTabs();
   }
 
-  // URL submission helper (used by form submit, paste, and external drag-drop)
+  // URL submission helper (deduplicates before fetch for single videos + after fetch for playlists)
   async function submitUrl(raw) {
     const trimmed = raw.trim();
     if (!trimmed || !invoke || state.isAddingUrl) return;
+
+    const currentPl = getActivePlaylist();
+
+    // Fast zero-network duplicate check for single-track URLs
+    if (!isYoutubePlaylistUrl(trimmed)) {
+      const incomingKey = canonicalTrackKey("remote", trimmed);
+      const existingIdx = currentPl.tracks.findIndex(
+        (tr) => canonicalTrackKey(tr.source, tr.target) === incomingKey
+      );
+      if (existingIdx >= 0) {
+        const existingTrack = currentPl.tracks[existingIdx];
+        el.urlInput.value = "";
+        const row = el.trackList?.querySelector(`.track-item[data-index="${existingIdx}"]`);
+        if (row) {
+          row.scrollIntoView({ block: "nearest" });
+          row.classList.add("track-landed");
+          setTimeout(() => row.classList.remove("track-landed"), 340);
+        }
+        setStatus(t("status.dup_skipped"), !el.audio.paused && el.audio.src ? "playing" : "");
+        await showInfoModal({
+          title: t("dup.title"),
+          message: t("dup.single_msg", { title: existingTrack.title }),
+          okLabel: t("dup.ok"),
+        });
+        return;
+      }
+    }
 
     ensureAudioGraph();
     state.isAddingUrl = true;
@@ -1894,12 +2191,43 @@
       const result = await invoke("resolve_playlist", { url: trimmed });
       const urlMs = Math.round(performance.now() - tUrl);
       const pl = getActivePlaylist();
+      const existingKeys = new Set(pl.tracks.map((tr) => canonicalTrackKey(tr.source, tr.target)));
+
+      const freshTracks = [];
+      let skippedDupes = 0;
+      for (const tr of result.tracks) {
+        const key = canonicalTrackKey(tr.source, tr.target);
+        if (existingKeys.has(key)) {
+          skippedDupes++;
+          continue;
+        }
+        existingKeys.add(key);
+        freshTracks.push(tr);
+      }
+
+      el.urlInput.value = "";
+
+      if (freshTracks.length === 0) {
+        const isPlayingNow = !el.audio.paused && Boolean(el.audio.src);
+        setStatus(t("status.dup_skipped"), isPlayingNow ? "playing" : "");
+        const msg =
+          result.tracks.length === 1
+            ? t("dup.single_msg", { title: result.tracks[0].title })
+            : t("dup.all_msg", { count: result.tracks.length });
+        await showInfoModal({
+          title: t("dup.title"),
+          message: msg,
+          okLabel: t("dup.ok"),
+        });
+        return;
+      }
+
       const wasEmpty = pl.tracks.length === 0;
       const isIdle = wasEmpty || el.audio.paused || !el.audio.src;
       const startIndex = pl.tracks.length;
 
-      if (result.pre_resolved && result.tracks.length === 1) {
-        const single = result.tracks[0];
+      if (result.pre_resolved && freshTracks.length === 1 && result.tracks.length === 1) {
+        const single = freshTracks[0];
         if (result.pre_resolved.bitrate) single.bitrate = result.pre_resolved.bitrate;
         state.streamCache.set(`${single.source}:${single.target}`, {
           prepared: result.pre_resolved,
@@ -1907,27 +2235,35 @@
         });
       }
 
-      pl.tracks.push(...result.tracks);
-      el.urlInput.value = "";
+      pl.tracks.push(...freshTracks);
+      insertIntoShufflePending(pl, startIndex, freshTracks.length);
       renderTrackList();
       scheduleSave();
 
       logPerf(
         "ui.add_url",
-        `tracks=${result.tracks.length} pre_resolved=${Boolean(result.pre_resolved)} total_ms=${urlMs}`
+        `tracks=${freshTracks.length} skipped_dupes=${skippedDupes} pre_resolved=${Boolean(result.pre_resolved)} total_ms=${urlMs}`
       );
       setStatus(
-        t("status.added_urls", { count: result.tracks.length, sec: (urlMs / 1000).toFixed(1) }),
+        t("status.added_urls", { count: freshTracks.length, sec: (urlMs / 1000).toFixed(1) }),
         isIdle ? "" : "playing"
       );
-      if (isIdle && result.tracks.length > 0) {
-        playTrackAt(startIndex);
+      if (isIdle && freshTracks.length > 0) {
+        playTrackAt(startIndex, pl.id);
       } else if (
-        result.tracks.length > 0 &&
-        result.tracks[0].source === "remote" &&
+        freshTracks.length > 0 &&
+        freshTracks[0].source === "remote" &&
         !result.pre_resolved
       ) {
-        resolveStreamCached(result.tracks[0], false).catch(() => {});
+        resolveStreamCached(freshTracks[0], false).catch(() => {});
+      }
+
+      if (skippedDupes > 0) {
+        await showInfoModal({
+          title: t("dup.title"),
+          message: t("dup.partial_msg", { added: freshTracks.length, skipped: skippedDupes }),
+          okLabel: t("dup.ok"),
+        });
       }
     } catch (err) {
       const isPlayingNow = !el.audio.paused && Boolean(el.audio.src);
@@ -1976,9 +2312,8 @@
   el.btnStop.addEventListener("click", stopPlayback);
 
   el.btnNext.addEventListener("click", () => {
-    const targetPl = getPlayingPlaylist() || getActivePlaylist();
-    const next = pickNextIndex(1);
-    if (next >= 0 && targetPl) playTrackAt(next, targetPl.id);
+    const target = pickNextTarget(1);
+    if (target) playTrackAt(target.index, target.playlistId, target.shufflePos);
   });
 
   el.btnPrev.addEventListener("click", () => {
@@ -1986,14 +2321,29 @@
       el.audio.currentTime = 0;
       return;
     }
-    const targetPl = getPlayingPlaylist() || getActivePlaylist();
-    const prev = pickNextIndex(-1);
-    if (prev >= 0 && targetPl) playTrackAt(prev, targetPl.id);
+    const target = pickNextTarget(-1);
+    if (target) playTrackAt(target.index, target.playlistId, target.shufflePos);
   });
 
   el.btnShuffle.addEventListener("click", () => {
     state.shuffle = !state.shuffle;
+    const pl = getPlayingPlaylist() || getActivePlaylist();
+    if (state.shuffle && pl) {
+      const anchor =
+        pl.id === state.playingPlaylistId &&
+        state.currentTrackIndex >= 0 &&
+        state.currentTrackIndex < pl.tracks.length
+          ? state.currentTrackIndex
+          : -1;
+      buildShuffleOrder(pl, anchor);
+    } else {
+      clearShuffleQueue();
+    }
     updateModeButtons();
+    updateTimeDisplay();
+    if (!el.audio.paused && el.audio.src && state.currentTrackIndex >= 0) {
+      schedulePrefetchNext(state.currentTrackIndex, state.playSeq, state.playingPlaylistId);
+    }
     scheduleSave();
   });
 
@@ -2266,10 +2616,9 @@
   });
 
   el.audio.addEventListener("ended", () => {
-    const targetPl = getPlayingPlaylist() || getActivePlaylist();
-    const next = pickNextIndex(1);
-    if (next >= 0 && targetPl) {
-      playTrackAt(next, targetPl.id);
+    const target = pickNextTarget(1);
+    if (target) {
+      playTrackAt(target.index, target.playlistId, target.shufflePos);
     } else {
       setStatus(t("status.ended"), "");
       updateModeButtons();
@@ -2356,7 +2705,7 @@
     if (!invoke || files.length === 0) return;
 
     const pl = getActivePlaylist();
-    const existing = new Set(pl.tracks.map((t) => `${t.source}:${t.target}`));
+    const existing = new Set(pl.tracks.map((tr) => canonicalTrackKey(tr.source, tr.target)));
     const isIdle = pl.tracks.length === 0 || el.audio.paused || !el.audio.src;
     const startIdx = pl.tracks.length;
     let addedCount = 0;
@@ -2379,7 +2728,7 @@
         const track = await invoke("import_local_audio", new Uint8Array(buf), {
           headers: { "x-wenamp-filename": encodeURIComponent(file.name) },
         });
-        const key = `${track.source}:${track.target}`;
+        const key = canonicalTrackKey(track.source, track.target);
         if (!existing.has(key)) {
           existing.add(key);
           pl.tracks.push(track);
@@ -2390,6 +2739,7 @@
       }
     }
 
+    insertIntoShufflePending(pl, startIdx, addedCount);
     renderTrackList();
     scheduleSave();
 
@@ -2517,12 +2867,31 @@
     }
     el.confirmOk.textContent = okLabel;
     el.confirmOk.classList.toggle("confirm-btn-danger", danger);
-    el.confirmCancel.textContent = cancelLabel;
+    if (cancelLabel === null) {
+      el.confirmCancel.classList.add("hidden");
+      el.confirmCancel.textContent = "";
+    } else {
+      el.confirmCancel.classList.remove("hidden");
+      el.confirmCancel.textContent = cancelLabel;
+    }
     el.confirmModal.classList.remove("hidden");
     el.confirmModal.setAttribute("aria-hidden", "false");
-    requestAnimationFrame(() => el.confirmCancel.focus());
+    requestAnimationFrame(() => {
+      if (cancelLabel === null) el.confirmOk.focus();
+      else el.confirmCancel.focus();
+    });
     return new Promise((resolve) => {
       activeConfirmResolve = resolve;
+    });
+  }
+
+  function showInfoModal({ title, message, okLabel = "OK" }) {
+    return askConfirm({
+      title,
+      message,
+      okLabel,
+      cancelLabel: null,
+      danger: false,
     });
   }
 
@@ -3040,16 +3409,18 @@
   function sendTrackToPlaylist(track, targetPlaylistId) {
     const dest = state.playlists.find((p) => p.id === targetPlaylistId);
     if (!dest || !track) return;
-    const key = `${track.source}:${track.target}`;
-    const alreadyExists = dest.tracks.some((item) => `${item.source}:${item.target}` === key);
+    const key = canonicalTrackKey(track.source, track.target);
+    const alreadyExists = dest.tracks.some((item) => canonicalTrackKey(item.source, item.target) === key);
     if (alreadyExists) {
       setStatus(t("status.already_in_pl", { name: dest.name }));
       return;
     }
+    const startIdx = dest.tracks.length;
     dest.tracks.push({
       ...track,
       id: `cp-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
     });
+    insertIntoShufflePending(dest, startIdx, 1);
     renderPlaylistTabs();
     scheduleSave();
     setStatus(t("status.sent_to_pl", { name: dest.name }));
@@ -3110,7 +3481,7 @@
 
   function showSendToPlaylistMenu(x, y, idx, track) {
     const activePl = getActivePlaylist();
-    const key = `${track.source}:${track.target}`;
+    const key = canonicalTrackKey(track.source, track.target);
     const items = [
       {
         label: t("ctx.back"),
@@ -3121,7 +3492,7 @@
     ];
     for (const dest of state.playlists) {
       if (dest.id === activePl.id) continue;
-      const exists = dest.tracks.some((item) => `${item.source}:${item.target}` === key);
+      const exists = dest.tracks.some((item) => canonicalTrackKey(item.source, item.target) === key);
       items.push({
         label: dest.name,
         checked: exists,
