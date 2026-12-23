@@ -1411,7 +1411,7 @@
       itemBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
         closeTrackPlPopover();
-        sendTrackToPlaylist(track, destPl.id);
+        sendTrackToPlaylist(track, destPl.id, rowEl);
       });
       list.appendChild(itemBtn);
     }
@@ -1961,12 +1961,21 @@
     });
   }
 
-  // 8-bit Retro Pixel Dust Particle Engine (runs only during drop bursts, 0% idle CPU)
+  // 8-bit / 16-bit Retro Particle & Dithered Ember FX Engine (0% idle CPU when inactive)
   const fxParticles = [];
+  const fxEmberSweeps = [];
   let fxRafId = 0;
 
-  function spawnPixelDust(leftX, rightX, lineY) {
-    if (!el.fxCanvas) return;
+  // Classic 4x4 ordered Bayer dithering matrix normalized to [0..1)
+  const BAYER4 = [
+    [0 / 16, 8 / 16, 2 / 16, 10 / 16],
+    [12 / 16, 4 / 16, 14 / 16, 6 / 16],
+    [3 / 16, 11 / 16, 1 / 16, 9 / 16],
+    [15 / 16, 7 / 16, 13 / 16, 5 / 16],
+  ];
+
+  function ensureFxCanvasSize() {
+    if (!el.fxCanvas) return false;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -1974,6 +1983,17 @@
       el.fxCanvas.width = Math.round(w * dpr);
       el.fxCanvas.height = Math.round(h * dpr);
     }
+    return true;
+  }
+
+  function startFxLoop() {
+    if (!fxRafId) {
+      fxRafId = requestAnimationFrame(stepPixelDust);
+    }
+  }
+
+  function spawnPixelDust(leftX, rightX, lineY) {
+    if (!ensureFxCanvasSize()) return;
 
     const cs = getComputedStyle(document.documentElement);
     const palette = [
@@ -1996,6 +2016,9 @@
         y: py,
         vx: dir * (0.4 + Math.random() * 1.9) + (Math.random() - 0.5) * 0.8,
         vy: -(0.7 + Math.random() * 1.9),
+        gravity: 0.11,
+        drag: 0.94,
+        sway: 0,
         size: Math.random() < 0.65 ? 3 : 2,
         life: 1.0,
         decay: 0.032 + Math.random() * 0.025,
@@ -2003,23 +2026,186 @@
       });
     }
 
-    if (!fxRafId) {
-      fxRafId = requestAnimationFrame(stepPixelDust);
-    }
+    startFxLoop();
   }
 
-  function stepPixelDust() {
+  function spawnDiscoverEmberSweep(rowEl) {
+    if (!rowEl || !ensureFxCanvasSize()) return;
+    const rect = rowEl.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 10) return;
+
+    const listRect = el.trackList ? el.trackList.getBoundingClientRect() : null;
+    const cs = getComputedStyle(document.documentElement);
+    const fireMain = cs.getPropertyValue("--discover-accent").trim() || "#ff9c3b";
+    const fireWarm = cs.getPropertyValue("--warn").trim() || "#f5b935";
+    const fireDeep = cs.getPropertyValue("--danger").trim() || "#f05454";
+    const skinGlint = cs.getPropertyValue("--accent").trim() || "#2eff57";
+    const fireCore = cs.getPropertyValue("--vis-peak").trim() || "#fff4c2";
+    const palette = [fireMain, fireWarm, fireDeep, fireCore, skinGlint];
+
+    // Subtle warm row pulse synchronized with the 16-bit dithered sweep
+    rowEl.classList.remove("track-ember-saved");
+    void rowEl.offsetWidth;
+    rowEl.classList.add("track-ember-saved");
+    setTimeout(() => rowEl.classList.remove("track-ember-saved"), 700);
+
+    fxEmberSweeps.push({
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      clip: listRect
+        ? {
+            left: listRect.left,
+            top: listRect.top,
+            width: listRect.width,
+            height: listRect.height,
+          }
+        : null,
+      startAt: performance.now(),
+      duration: 720,
+      palette,
+      lastSparkAt: 0,
+    });
+
+    // Initial tiny rising ember sparks along the right-hand ignition edge
+    for (let i = 0; i < 9; i++) {
+      fxParticles.push({
+        x: rect.right - 8 - Math.random() * 28,
+        y: rect.top + 3 + Math.random() * Math.max(4, rect.height - 6),
+        vx: -(0.35 + Math.random() * 0.9),
+        vy: -(0.35 + Math.random() * 0.75),
+        gravity: -0.018,
+        drag: 0.96,
+        sway: (Math.random() - 0.5) * 0.14,
+        size: 2,
+        life: 0.85 + Math.random() * 0.15,
+        decay: 0.022 + Math.random() * 0.018,
+        color: palette[i % 4],
+      });
+    }
+
+    startFxLoop();
+  }
+
+  function stepPixelDust(nowTs) {
+    const now = typeof nowTs === "number" ? nowTs : performance.now();
     const ctx = el.fxCanvas.getContext("2d");
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 
+    // 1. Render 16-bit Bayer-dithered ember sweeps embracing saved Discover rows
+    for (let s = fxEmberSweeps.length - 1; s >= 0; s--) {
+      const sw = fxEmberSweeps[s];
+      const elapsed = now - sw.startAt;
+      const p = elapsed / sw.duration;
+      if (p >= 1) {
+        fxEmberSweeps.splice(s, 1);
+        continue;
+      }
+
+      const step = 3; // 16-bit pixel matrix spacing (2x2 glowing pixels with 1px gap)
+      const cols = Math.ceil(sw.width / step);
+      const rows = Math.ceil(sw.height / step);
+      // Wavefront sweeps from right -> left across the row during first 58% of animation
+      const waveX = 1.08 - Math.min(1, p / 0.58) * 1.22;
+      const flickerFrame = Math.floor(elapsed / 55);
+
+      // Emit a few delicate rising 2x2 embers along the moving flame front
+      if (p < 0.65 && elapsed - sw.lastSparkAt >= 52) {
+        sw.lastSparkAt = elapsed;
+        const frontPx = sw.left + Math.max(0, Math.min(1, waveX)) * sw.width;
+        for (let k = 0; k < 2; k++) {
+          const onTop = Math.random() < 0.55;
+          fxParticles.push({
+            x: frontPx + (Math.random() - 0.5) * 26,
+            y: onTop ? sw.top + Math.random() * 5 : sw.top + sw.height - Math.random() * 6,
+            vx: (Math.random() - 0.5) * 0.55,
+            vy: -(0.35 + Math.random() * 0.7),
+            gravity: -0.016,
+            drag: 0.96,
+            sway: (Math.random() - 0.5) * 0.16,
+            size: 2,
+            life: 0.82 + Math.random() * 0.18,
+            decay: 0.024 + Math.random() * 0.018,
+            color: sw.palette[Math.floor(Math.random() * 4)],
+          });
+        }
+      }
+
+      ctx.save();
+      if (sw.clip) {
+        ctx.beginPath();
+        ctx.rect(sw.clip.left, sw.clip.top, sw.clip.width, sw.clip.height);
+        ctx.clip();
+      }
+
+      for (let r = 0; r < rows; r++) {
+        const py = Math.round(sw.top + r * step);
+        const ny = rows > 1 ? r / (rows - 1) : 0.5;
+        const edgeY = Math.min(ny, 1 - ny) * 2; // 0 at top/bottom edge, 1 at center
+
+        for (let c = 0; c < cols; c++) {
+          const px = Math.round(sw.left + c * step);
+          const nx = cols > 1 ? c / (cols - 1) : 0.5;
+          const edgeX = Math.min(nx, 1 - nx) * 2; // 0 at left/right edge
+
+          // Perimeter embrace factor: strongest right along the top/bottom/side edges
+          const borderProximity = Math.max(
+            Math.max(0, 1 - edgeY * 2.55),
+            Math.max(0, 1 - edgeX * 6.5) * 0.85
+          );
+
+          // Traveling dithered ember wave (dense at wavefront, dissolves smoothly behind)
+          const distWave = nx - waveX;
+          let waveEnergy = 0;
+          if (distWave >= -0.06 && distWave <= 0.34) {
+            const norm = distWave < 0 ? 1 + distWave / 0.06 : 1 - distWave / 0.34;
+            waveEnergy = norm * norm * Math.max(0, 1 - p * 1.12);
+          }
+
+          // Perimeter ember halo rises as wave sweeps past, then dissolves into twinkling edge dots
+          const passed = nx >= waveX - 0.04 ? 1 : Math.max(0, 1 - (waveX - nx) * 5);
+          const rimDecay = p < 0.32 ? p / 0.32 : Math.max(0, 1 - (p - 0.32) / 0.68);
+          const rimEnergy = borderProximity * passed * rimDecay * 0.92;
+
+          const intensity = Math.min(1, waveEnergy * 0.95 + rimEnergy);
+          if (intensity <= 0.08) continue;
+
+          // 4x4 Bayer matrix threshold with subtle animated shift for living 16-bit ember shimmer
+          const thresh = BAYER4[(r + flickerFrame) & 3][(c + (flickerFrame >> 1)) & 3];
+          if (intensity <= thresh) continue;
+
+          // Pick skin-adapted fire color by heat level (core -> main discover orange -> warn -> deep ember -> rare accent glint)
+          let color;
+          if (intensity > 0.82 && ((c + r + flickerFrame) & 3) === 0) {
+            color = sw.palette[3]; // bright hot spark
+          } else if (intensity > 0.58) {
+            color = sw.palette[0]; // skin --discover-accent
+          } else if (intensity > 0.36) {
+            color = ((c * 3 + r + flickerFrame) & 7) === 0 ? sw.palette[4] : sw.palette[1]; // --warn (+ subtle skin --accent glint)
+          } else {
+            color = sw.palette[2]; // deep --danger ember edge
+          }
+
+          // Stepped 16-bit alpha (subtle so track title stays legible underneath!)
+          const alpha = (Math.ceil(intensity * 4) / 4) * (p > 0.72 ? (1 - p) / 0.28 : 0.78);
+          ctx.globalAlpha = Math.max(0, Math.min(0.82, alpha));
+          ctx.fillStyle = color;
+          ctx.fillRect(px, py, 2, 2);
+        }
+      }
+      ctx.restore();
+    }
+
+    // 2. Render discrete retro particles (drop dust + rising Discover ember sparks)
     for (let i = fxParticles.length - 1; i >= 0; i--) {
       const p = fxParticles[i];
-      p.x += p.vx;
+      p.x += p.vx + (p.sway || 0) * Math.sin(p.life * 14);
       p.y += p.vy;
-      p.vy += 0.11; // crisp retro gravity
-      p.vx *= 0.94;
+      p.vy += typeof p.gravity === "number" ? p.gravity : 0.11;
+      p.vx *= typeof p.drag === "number" ? p.drag : 0.94;
       p.life -= p.decay;
 
       if (p.life <= 0) {
@@ -2027,11 +2213,10 @@
         continue;
       }
 
-      // Stepped 8-bit alpha fade (4 discrete retro levels)
+      // Stepped retro alpha fade (4 discrete levels)
       const steppedAlpha = Math.ceil(p.life * 4) / 4;
       ctx.globalAlpha = steppedAlpha;
       ctx.fillStyle = p.color;
-      // Snap to 2px pixel grid for crisp 8-bit aesthetic
       const gx = Math.round(p.x / 2) * 2;
       const gy = Math.round(p.y / 2) * 2;
       ctx.fillRect(gx, gy, p.size, p.size);
@@ -2039,7 +2224,7 @@
 
     ctx.globalAlpha = 1;
 
-    if (fxParticles.length > 0) {
+    if (fxParticles.length > 0 || fxEmberSweeps.length > 0) {
       fxRafId = requestAnimationFrame(stepPixelDust);
     } else {
       fxRafId = 0;
@@ -5290,7 +5475,7 @@
     setStatus(t("status.duplicated", { name: src.name, count: copyTracks.length }));
   }
 
-  function sendTrackToPlaylist(track, targetPlaylistId) {
+  function sendTrackToPlaylist(track, targetPlaylistId, sourceRowEl = null) {
     const dest = state.playlists.find((p) => p.id === targetPlaylistId);
     if (!dest || !track) return;
     const key = canonicalTrackKey(track.source, track.target);
@@ -5308,6 +5493,23 @@
     renderPlaylistTabs();
     scheduleSave();
     setStatus(t("status.sent_to_pl", { name: dest.name }));
+
+    const activePl = getActivePlaylist();
+    if (activePl && activePl.isDiscover) {
+      const targetRow =
+        sourceRowEl ||
+        (() => {
+          const foundIdx = activePl.tracks.findIndex(
+            (item) => canonicalTrackKey(item.source, item.target) === key
+          );
+          return foundIdx >= 0
+            ? el.trackList?.querySelector(`.track-item[data-index="${foundIdx}"]`)
+            : null;
+        })();
+      if (targetRow) {
+        spawnDiscoverEmberSweep(targetRow);
+      }
+    }
   }
 
   function showTrackContextMenu(x, y, idx) {
@@ -5394,7 +5596,10 @@
         label: dest.name,
         icon: dest.isDiscover ? "discover" : "music",
         checked: exists,
-        action: () => sendTrackToPlaylist(track, dest.id),
+        action: () => {
+          const rowEl = el.trackList?.querySelector(`.track-item[data-index="${idx}"]`);
+          sendTrackToPlaylist(track, dest.id, rowEl);
+        },
       });
     }
     showContextMenu(x, y, items);
