@@ -2632,8 +2632,40 @@ body {
 }
 
 .engine-badge {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
   color: var(--accent);
   flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, filter 0.14s;
+}
+
+.engine-badge:hover:not(:disabled) {
+  background: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  filter: brightness(1.12);
+}
+
+.engine-badge:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.engine-badge.is-update {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+
+.engine-badge.is-alert {
+  color: var(--danger-btn-text);
+  background: var(--danger-btn-bg);
+  border-color: color-mix(in srgb, var(--danger) 58%, transparent);
+  font-weight: 800;
 }
 
 .player-shell.drop-url-active {

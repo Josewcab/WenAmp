@@ -18,6 +18,7 @@ pub struct ProjectDirs {
     pub skins_dir: PathBuf,
     pub media_dir: PathBuf,
     pub ytdlp_bin: Option<PathBuf>,
+    pub ytdlp_update_dir: PathBuf,
     pub js_runtime: Option<(String, PathBuf)>,
 }
 
@@ -136,12 +137,14 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
         }
 
         let ytdlp_bin = find_local_ytdlp(&root);
+        let ytdlp_update_dir = root.join("bin").join("yt-dlp");
         let js_runtime = find_local_js_runtime(&root);
         return Ok(ProjectDirs {
             data_dir,
             skins_dir,
             media_dir,
             ytdlp_bin,
+            ytdlp_update_dir,
             js_runtime,
         });
     }
@@ -166,10 +169,6 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
             exe_dir.join("skins")
         };
 
-        let ytdlp_bin = find_local_ytdlp(&exe_dir).or_else(|| find_local_ytdlp(&resource_dir));
-        let js_runtime =
-            find_local_js_runtime(&exe_dir).or_else(|| find_local_js_runtime(&resource_dir));
-
         let is_portable = exe_dir.join("portable.txt").is_file();
         let writable_base = if is_portable {
             exe_dir.clone()
@@ -178,6 +177,14 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
                 .app_local_data_dir()
                 .unwrap_or_else(|_| exe_dir.clone())
         };
+
+        let ytdlp_update_dir = writable_base.join("bin").join("yt-dlp");
+        let ytdlp_bin = find_local_ytdlp(&writable_base)
+            .or_else(|| find_local_ytdlp(&exe_dir))
+            .or_else(|| find_local_ytdlp(&resource_dir));
+        let js_runtime = find_local_js_runtime(&writable_base)
+            .or_else(|| find_local_js_runtime(&exe_dir))
+            .or_else(|| find_local_js_runtime(&resource_dir));
 
         let data_dir = writable_base.join("data");
         let media_dir = writable_base.join("media");
@@ -195,6 +202,7 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
             skins_dir,
             media_dir,
             ytdlp_bin,
+            ytdlp_update_dir,
             js_runtime,
         })
     }

@@ -155,6 +155,11 @@
     currentTrackIndex: -1,
     loadingTrackIndex: -1,
     isAddingUrl: false,
+    isUpdatingYtdlp: false,
+    ytdlpVersion: "",
+    ytdlpLatestVersion: null,
+    ytdlpUpdateAvailable: false,
+    ytdlpAlertFlag: false,
     isSearching: false,
     searchOpen: false,
     searchQuery: "",
@@ -1036,8 +1041,11 @@
 
   function syncLoadingIndicators() {
     const inputBusy = state.isAddingUrl || state.isSearching;
-    const busy = inputBusy || state.loadingTrackIndex !== -1;
+    const busy = inputBusy || state.isUpdatingYtdlp || state.loadingTrackIndex !== -1;
     el.statusSpinner.classList.toggle("hidden", !busy);
+    if (el.engineBadge) {
+      el.engineBadge.disabled = state.isUpdatingYtdlp;
+    }
 
     el.btnAddUrl.disabled = inputBusy;
     el.btnAddUrl.classList.toggle("is-loading", inputBusy);
@@ -3227,6 +3235,10 @@
       if (mySeq !== state.searchSeq) return;
       const rawErr = String(err || "");
       if (rawErr.includes("SEARCH_CANCELLED")) return;
+      if (!rawErr.includes("al menos 2 caracteres")) {
+        state.ytdlpAlertFlag = true;
+        renderEngineBadge();
+      }
       const isPlayingNow = !el.audio.paused && Boolean(el.audio.src);
       const msg = t("search.error", { err: rawErr });
       renderSearchPanelMessage(t("search.title", { query }), msg);
@@ -3616,6 +3628,8 @@
       return;
     }
     if (raw.startsWith("POLICY_ALERT::")) {
+      state.ytdlpAlertFlag = true;
+      renderEngineBadge();
       const parts = raw.split("::");
       const diag = parts[1] || "WenAmp | policy_alert";
       const detail = parts.slice(2).join("::") || raw;
@@ -4028,6 +4042,7 @@
     renderPlaylistTabs();
     renderTrackList();
     updateTimeDisplay();
+    renderEngineBadge();
     const pl = getPlayingPlaylist();
     const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
     updateMarquee(formatLcdTitle(active), active ? active.title : "WenAmp");
@@ -4093,6 +4108,119 @@
     showContextMenu(x, y, items);
   }
 
+  // Official yt-dlp Updater (strictly github.com/yt-dlp/yt-dlp + SHA-256 verified)
+  function renderEngineBadge() {
+    if (!el.engineBadge) return;
+    const base = state.ytdlpVersion ? `yt-dlp ${state.ytdlpVersion}` : "yt-dlp";
+    el.engineBadge.classList.remove("is-update", "is-alert");
+    if (state.ytdlpAlertFlag) {
+      el.engineBadge.textContent = `! ${base}`;
+      el.engineBadge.classList.add("is-alert");
+      el.engineBadge.title = t("tip.engine_alert");
+    } else if (state.ytdlpUpdateAvailable && state.ytdlpLatestVersion) {
+      el.engineBadge.textContent = `${base} \u2191`;
+      el.engineBadge.classList.add("is-update");
+      el.engineBadge.title = t("tip.engine_available", { ver: state.ytdlpLatestVersion });
+    } else {
+      el.engineBadge.textContent = base;
+      el.engineBadge.title = t("tip.engine_update");
+    }
+  }
+
+  function scheduleSilentYtdlpUpdateCheck() {
+    if (!invoke) return;
+    setTimeout(async () => {
+      if (state.isUpdatingYtdlp) return;
+      try {
+        const info = await invoke("check_ytdlp_update");
+        if (info && info.update_available && info.latest_version) {
+          state.ytdlpUpdateAvailable = true;
+          state.ytdlpLatestVersion = info.latest_version;
+          renderEngineBadge();
+        }
+      } catch (_) {
+        // Silent on offline / rate-limit
+      }
+    }, 3000);
+  }
+
+  async function runOfficialYtdlpUpdateFlow() {
+    if (!invoke || state.isUpdatingYtdlp) return;
+    const wasPlaying = !el.audio.paused && Boolean(el.audio.src);
+    state.isUpdatingYtdlp = true;
+    syncLoadingIndicators();
+    setStatus(t("updater.checking"), "loading");
+
+    try {
+      const info = await invoke("check_ytdlp_update");
+      state.isUpdatingYtdlp = false;
+      syncLoadingIndicators();
+
+      if (!info.update_available) {
+        state.ytdlpUpdateAvailable = false;
+        state.ytdlpLatestVersion = null;
+        state.ytdlpAlertFlag = false;
+        renderEngineBadge();
+        const msg = t("updater.up_to_date", { ver: info.latest_version });
+        setStatus(msg, wasPlaying ? "playing" : "");
+        await showInfoModal({
+          title: t("updater.title"),
+          message: msg,
+          okLabel: t("dup.ok"),
+        });
+        return;
+      }
+
+      state.ytdlpUpdateAvailable = true;
+      state.ytdlpLatestVersion = info.latest_version;
+      renderEngineBadge();
+
+      const confirmed = await askConfirm({
+        title: t("updater.title"),
+        message: t("updater.confirm_msg", {
+          source: info.official_source,
+          current: info.current_version,
+          latest: info.latest_version,
+        }),
+        okLabel: t("updater.confirm_ok"),
+        cancelLabel: t("confirm.cancel"),
+        danger: false,
+      });
+      if (!confirmed) {
+        setStatus(t("status.ready"), wasPlaying ? "playing" : "");
+        return;
+      }
+
+      state.isUpdatingYtdlp = true;
+      syncLoadingIndicators();
+      setStatus(t("updater.downloading"), "loading");
+
+      const res = await invoke("update_ytdlp");
+      state.ytdlpVersion = res.version;
+      state.ytdlpUpdateAvailable = false;
+      state.ytdlpLatestVersion = null;
+      state.ytdlpAlertFlag = false;
+      renderEngineBadge();
+      state.streamCache.clear();
+      setStatus(
+        t("updater.success", { ver: res.version, sha: res.sha256_short }),
+        !el.audio.paused && el.audio.src ? "playing" : ""
+      );
+    } catch (err) {
+      setStatus(
+        t("updater.error", { err: String(err || "") }),
+        !el.audio.paused && el.audio.src ? "playing" : "error"
+      );
+    } finally {
+      state.isUpdatingYtdlp = false;
+      syncLoadingIndicators();
+    }
+  }
+
+  if (el.engineBadge) {
+    el.engineBadge.addEventListener("click", runOfficialYtdlpUpdateFlow);
+  }
+
   function showDeckContextMenu(x, y) {
     const eqOpen = !el.eqPanel.classList.contains("hidden");
     const langShort = i18n ? i18n.getActiveLang().toUpperCase() : "ES";
@@ -4114,6 +4242,12 @@
         label: t("ctx.language", { label: langShort }),
         keepOpen: true,
         action: () => showLanguageMenu(x, y),
+      },
+      { sep: true },
+      {
+        label: t("ctx.update_ytdlp"),
+        disabled: state.isUpdatingYtdlp,
+        action: () => runOfficialYtdlpUpdateFlow(),
       },
     ]);
   }
@@ -4524,10 +4658,14 @@
 
     try {
       const ver = await invoke("check_ytdlp");
-      el.engineBadge.textContent = `yt-dlp ${ver}`;
+      state.ytdlpVersion = ver;
+      renderEngineBadge();
       setStatus(t("status.ready"), "");
+      scheduleSilentYtdlpUpdateCheck();
     } catch (err) {
-      el.engineBadge.textContent = "yt-dlp ?";
+      state.ytdlpVersion = "?";
+      state.ytdlpAlertFlag = true;
+      renderEngineBadge();
       setStatus(String(err), "error");
     }
   }

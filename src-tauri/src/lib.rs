@@ -2,6 +2,7 @@ mod perflog;
 mod proxy;
 mod security;
 mod storage;
+mod updater;
 mod youtube;
 mod ytdlp;
 
@@ -9,10 +10,12 @@ use perflog::PerfLogger;
 use proxy::{ProxyState, RegisteredStream};
 use security::safe_resolve_inside;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 use storage::{ProjectDirs, SavedState, SkinInfo, DEFAULT_UI_SCALE};
 use tauri::{LogicalSize, Manager, PhysicalPosition, State};
+use updater::{YtdlpUpdateInfo, YtdlpUpdateResult};
 use youtube::{SearchCache, SearchCancellation, SearchResultItem};
 use ytdlp::{ResolvedAudio, TrackItem};
 
@@ -20,9 +23,20 @@ struct AppState {
     dirs: ProjectDirs,
     proxy: ProxyState,
     perf: PerfLogger,
+    ytdlp_bin: RwLock<Option<PathBuf>>,
     ytdlp_version: RwLock<String>,
     search_cache: SearchCache,
     search_cancel: Arc<SearchCancellation>,
+}
+
+impl AppState {
+    fn current_ytdlp_bin(&self) -> Option<PathBuf> {
+        self.ytdlp_bin
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+            .or_else(|| self.dirs.ytdlp_bin.clone())
+    }
 }
 
 fn detect_unavailable_source(err: &str) -> Option<&'static str> {
@@ -193,11 +207,35 @@ async fn pick_and_register_working(
 
 #[tauri::command]
 async fn check_ytdlp(state: State<'_, AppState>) -> Result<String, String> {
-    let ver = ytdlp::check_ytdlp_version(state.dirs.ytdlp_bin.as_deref(), &state.perf).await?;
+    let bin = state.current_ytdlp_bin();
+    let ver = ytdlp::check_ytdlp_version(bin.as_deref(), &state.perf).await?;
     if let Ok(mut guard) = state.ytdlp_version.write() {
         *guard = ver.clone();
     }
     Ok(ver)
+}
+
+#[tauri::command]
+async fn check_ytdlp_update(state: State<'_, AppState>) -> Result<YtdlpUpdateInfo, String> {
+    let current = state
+        .ytdlp_version
+        .read()
+        .map(|v| v.clone())
+        .unwrap_or_else(|_| "unknown".to_string());
+    updater::check_official_ytdlp_update(&current, &state.perf).await
+}
+
+#[tauri::command]
+async fn update_ytdlp(state: State<'_, AppState>) -> Result<YtdlpUpdateResult, String> {
+    let result =
+        updater::install_official_ytdlp_update(&state.dirs.ytdlp_update_dir, &state.perf).await?;
+    if let Ok(mut bin_guard) = state.ytdlp_bin.write() {
+        *bin_guard = Some(result.installed_path.clone());
+    }
+    if let Ok(mut ver_guard) = state.ytdlp_version.write() {
+        *ver_guard = result.version.clone();
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -229,7 +267,7 @@ async fn search_youtube(
     let cancel = Arc::clone(&state.search_cancel);
     let proxy = state.proxy.clone();
     let perf = state.perf.clone();
-    let ytdlp_bin = state.dirs.ytdlp_bin.clone();
+    let ytdlp_bin = state.current_ytdlp_bin();
     let js_runtime = state.dirs.js_runtime.clone();
     let q_for_task = clean_query.clone();
 
@@ -285,9 +323,10 @@ async fn resolve_playlist(
     }
 
     // Standard extraction via yt-dlp (reuses pre-resolved stream for single videos)
+    let ytdlp_bin = state.current_ytdlp_bin();
     let extracted = ytdlp::resolve_playlist(
         &url,
-        state.dirs.ytdlp_bin.as_deref(),
+        ytdlp_bin.as_deref(),
         state.dirs.js_runtime.as_ref(),
         &state.perf,
     )
@@ -349,7 +388,7 @@ async fn prepare_track(
             })
         }
         "remote" => {
-            let ytdlp_bin = state.dirs.ytdlp_bin.as_deref();
+            let ytdlp_bin = state.current_ytdlp_bin();
             let do_retry = allow_retry.unwrap_or(true);
             // Try fast_no_js first (~1.7s, 128-160 kbps, zero Node/Deno needed).
             // On explicit user clicks, automatically escalate through fallback profiles if needed.
@@ -385,7 +424,7 @@ async fn prepare_track(
 
                 let candidates = match ytdlp::resolve_audio_candidates_for_profile(
                     &track.target,
-                    ytdlp_bin,
+                    ytdlp_bin.as_deref(),
                     state.dirs.js_runtime.as_ref(),
                     &state.perf,
                     profile,
@@ -752,10 +791,12 @@ pub fn run() {
             let proxy = tauri::async_runtime::block_on(ProxyState::start(media_dir, perf.clone()))
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
 
+            let initial_ytdlp_bin = dirs.ytdlp_bin.clone();
             app.manage(AppState {
                 dirs,
                 proxy,
                 perf,
+                ytdlp_bin: RwLock::new(initial_ytdlp_bin),
                 ytdlp_version: RwLock::new("unknown".to_string()),
                 search_cache: SearchCache::new(),
                 search_cancel: Arc::new(SearchCancellation::new()),
@@ -771,6 +812,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             check_ytdlp,
+            check_ytdlp_update,
+            update_ytdlp,
             log_perf_event,
             search_youtube,
             cancel_search,
