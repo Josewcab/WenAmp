@@ -76,6 +76,8 @@ pub struct SavedState {
     pub last_track_id: Option<String>,
     #[serde(default)]
     pub mini_pos: Option<(i32, i32)>,
+    #[serde(default)]
+    pub search_history: Vec<String>,
     pub playlists: Vec<SavedPlaylist>,
     pub active_playlist_id: Option<String>,
 }
@@ -98,6 +100,7 @@ impl Default for SavedState {
             last_track_playlist_id: None,
             last_track_id: None,
             mini_pos: None,
+            search_history: vec![],
             playlists: vec![SavedPlaylist {
                 id: "default".to_string(),
                 name: "Playlist 1".to_string(),

@@ -71,6 +71,9 @@
     playlistSection: document.getElementById("playlist-section"),
     urlForm: document.getElementById("url-form"),
     urlPill: document.getElementById("url-pill"),
+    urlGhost: document.getElementById("url-ghost"),
+    urlGhostTyped: document.getElementById("url-ghost-typed"),
+    urlGhostSuffix: document.getElementById("url-ghost-suffix"),
     urlInput: document.getElementById("url-input"),
     btnAddUrl: document.getElementById("btn-add-url"),
     searchBackdrop: document.getElementById("search-backdrop"),
@@ -158,6 +161,9 @@
     searchResults: [],
     searchSeq: 0,
     searchIdleTrackChanges: 0,
+    searchHistory: [],
+    ghostCandidates: [],
+    ghostIdx: 0,
     autoSkipChain: 0,
     isSeeking: false,
     isPinned: false,
@@ -1161,6 +1167,7 @@
           last_track_playlist_id: state.lastTrackPlaylistId,
           last_track_id: state.lastTrackId,
           mini_pos: state.miniWindowPos,
+          search_history: state.searchHistory,
           playlists: state.playlists,
           active_playlist_id: state.activePlaylistId,
         },
@@ -2856,8 +2863,138 @@
     }
   }
 
+  const MAX_SEARCH_HISTORY = 60;
+
+  function recordSearchHistory(rawQuery) {
+    const clean = (rawQuery || "").trim().replace(/\s+/g, " ").slice(0, 120);
+    if (clean.length < 2 || looksLikeUrl(clean)) return;
+    const lower = clean.toLowerCase();
+    state.searchHistory = [
+      clean,
+      ...state.searchHistory.filter((item) => item.toLowerCase() !== lower),
+    ].slice(0, MAX_SEARCH_HISTORY);
+    scheduleSave();
+  }
+
+  function clearSearchGhost() {
+    state.ghostCandidates = [];
+    state.ghostIdx = 0;
+    if (el.urlGhostTyped) el.urlGhostTyped.textContent = "";
+    if (el.urlGhostSuffix) el.urlGhostSuffix.textContent = "";
+  }
+
+  function renderCurrentGhost() {
+    if (!el.urlGhostTyped || !el.urlGhostSuffix || !el.urlInput) return;
+    const val = el.urlInput.value;
+    const suffix = state.ghostCandidates[state.ghostIdx] || "";
+    if (!suffix) {
+      el.urlGhostTyped.textContent = "";
+      el.urlGhostSuffix.textContent = "";
+      return;
+    }
+    el.urlGhostTyped.textContent = val;
+    el.urlGhostSuffix.textContent = suffix;
+    if (el.urlGhost) {
+      el.urlGhost.scrollLeft = el.urlInput.scrollLeft;
+    }
+  }
+
+  // Word-by-word terminal-style completion from local search history (never completes whole query at once)
+  function computeWordGhostCandidates(rawVal) {
+    if (!rawVal || rawVal.trim().length < 2 || looksLikeUrl(rawVal)) return [];
+    if (
+      document.activeElement !== el.urlInput ||
+      el.urlInput.selectionStart !== rawVal.length ||
+      el.urlInput.selectionEnd !== rawVal.length
+    ) {
+      return [];
+    }
+    if (state.searchHistory.length === 0) return [];
+
+    const endsWithSpace = /\s$/.test(rawVal);
+    const normPrefix = rawVal.replace(/\s+/g, " ");
+    const lowerPrefix = normPrefix.toLowerCase();
+    const candidates = [];
+    const seen = new Set();
+
+    const pushCandidate = (suffix) => {
+      if (!suffix) return;
+      const key = suffix.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      candidates.push(suffix);
+    };
+
+    if (endsWithSpace) {
+      // Suggest ONLY the next single word from matching history phrases
+      for (const entry of state.searchHistory) {
+        const normEntry = entry.replace(/\s+/g, " ").trim();
+        if (!normEntry.toLowerCase().startsWith(lowerPrefix)) continue;
+        const rest = normEntry.slice(lowerPrefix.length).trim();
+        if (!rest) continue;
+        const nextWord = rest.split(/\s+/)[0];
+        if (nextWord) pushCandidate(nextWord);
+        if (candidates.length >= 8) break;
+      }
+      return candidates;
+    }
+
+    const match = rawVal.match(/^(.*?)(\S+)$/);
+    if (!match) return [];
+    const curWord = match[2];
+    const curLower = curWord.toLowerCase();
+
+    // Priority 1: Phrase prefix match in history — complete ONLY the current word
+    for (const entry of state.searchHistory) {
+      const normEntry = entry.replace(/\s+/g, " ").trim();
+      if (!normEntry.toLowerCase().startsWith(lowerPrefix)) continue;
+      const tail = normEntry.slice(lowerPrefix.length);
+      if (!tail || /^\s/.test(tail)) continue;
+      const wordRemainder = tail.split(/\s+/)[0];
+      if (wordRemainder) pushCandidate(wordRemainder);
+      if (candidates.length >= 8) break;
+    }
+
+    // Priority 2: Individual vocabulary words from history (when current word has >= 2 chars)
+    if (curLower.length >= 2 && candidates.length < 8) {
+      for (const entry of state.searchHistory) {
+        const words = entry.split(/\s+/);
+        for (const w of words) {
+          if (w.length > curWord.length && w.toLowerCase().startsWith(curLower)) {
+            pushCandidate(w.slice(curWord.length));
+            if (candidates.length >= 8) break;
+          }
+        }
+        if (candidates.length >= 8) break;
+      }
+    }
+
+    return candidates;
+  }
+
+  function updateSearchGhost() {
+    if (!el.urlInput) return;
+    const next = computeWordGhostCandidates(el.urlInput.value);
+    state.ghostCandidates = next;
+    state.ghostIdx = 0;
+    renderCurrentGhost();
+  }
+
+  function acceptSearchGhostWord() {
+    if (!el.urlInput || state.ghostCandidates.length === 0) return false;
+    const suffix = state.ghostCandidates[state.ghostIdx];
+    if (!suffix) return false;
+    el.urlInput.value += suffix;
+    const end = el.urlInput.value.length;
+    el.urlInput.setSelectionRange(end, end);
+    state.searchIdleTrackChanges = 0;
+    updateSearchGhost();
+    return true;
+  }
+
   function clearSearchState() {
     minimizeSearchPanel();
+    clearSearchGhost();
     state.searchQuery = "";
     state.searchResults = [];
     state.searchIdleTrackChanges = 0;
@@ -3058,6 +3195,8 @@
     if (!query || state.isAddingUrl || state.isSearching) return;
 
     const mySeq = ++state.searchSeq;
+    recordSearchHistory(query);
+    clearSearchGhost();
     state.isSearching = true;
     state.searchQuery = query;
     syncLoadingIndicators();
@@ -3122,7 +3261,40 @@
     state.searchIdleTrackChanges = 0;
     if (el.urlInput.value.trim() === "") {
       clearSearchState();
+      return;
     }
+    updateSearchGhost();
+  });
+
+  el.urlInput.addEventListener("keydown", (ev) => {
+    const val = el.urlInput.value;
+    const atEnd =
+      el.urlInput.selectionStart === val.length && el.urlInput.selectionEnd === val.length;
+    if ((ev.key === "Tab" || ev.key === "ArrowRight") && atEnd && state.ghostCandidates.length > 0) {
+      ev.preventDefault();
+      acceptSearchGhostWord();
+      return;
+    }
+    if ((ev.key === "ArrowUp" || ev.key === "ArrowDown") && state.ghostCandidates.length > 1) {
+      ev.preventDefault();
+      const len = state.ghostCandidates.length;
+      state.ghostIdx =
+        ev.key === "ArrowDown" ? (state.ghostIdx + 1) % len : (state.ghostIdx - 1 + len) % len;
+      renderCurrentGhost();
+    }
+  });
+
+  el.urlInput.addEventListener("keyup", (ev) => {
+    if (ev.key === "ArrowLeft" || ev.key === "Home" || ev.key === "End") {
+      updateSearchGhost();
+    }
+  });
+
+  el.urlInput.addEventListener("focus", updateSearchGhost);
+  el.urlInput.addEventListener("blur", clearSearchGhost);
+  el.urlInput.addEventListener("click", updateSearchGhost);
+  el.urlInput.addEventListener("scroll", () => {
+    if (el.urlGhost) el.urlGhost.scrollLeft = el.urlInput.scrollLeft;
   });
 
   el.urlInput.addEventListener("pointerdown", () => {
@@ -3497,6 +3669,7 @@
       ["help.k_nav", "help.d_nav"],
       ["help.k_paste", "help.d_paste"],
       ["help.k_search", "help.d_search"],
+      ["help.k_autocomplete", "help.d_autocomplete"],
       ["help.k_esc", "help.d_esc"],
       ["help.k_filter", "help.d_filter"],
       ["help.k_scale", "help.d_scale"],
@@ -4305,6 +4478,11 @@
           Number.isFinite(saved.mini_pos[1])
         ) {
           state.miniWindowPos = [Math.round(saved.mini_pos[0]), Math.round(saved.mini_pos[1])];
+        }
+        if (Array.isArray(saved.search_history)) {
+          state.searchHistory = saved.search_history
+            .filter((s) => typeof s === "string" && s.trim().length >= 2)
+            .slice(0, MAX_SEARCH_HISTORY);
         }
         if (Array.isArray(saved.playlists) && saved.playlists.length > 0) {
           state.playlists = saved.playlists;

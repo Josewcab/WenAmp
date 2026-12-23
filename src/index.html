@@ -215,15 +215,20 @@
                   <line x1="3.4" y1="15" x2="20.6" y2="15"></line>
                 </svg>
               </span>
-              <input
-                id="url-input"
-                class="url-input"
-                type="text"
-                data-i18n-placeholder="ph.url"
-                placeholder="Buscar en YouTube o pegar enlace..."
-                autocomplete="off"
-                spellcheck="false"
-              />
+              <div class="url-input-wrap">
+                <div id="url-ghost" class="url-ghost" aria-hidden="true">
+                  <span id="url-ghost-typed" class="url-ghost-typed"></span><span id="url-ghost-suffix" class="url-ghost-suffix"></span>
+                </div>
+                <input
+                  id="url-input"
+                  class="url-input"
+                  type="text"
+                  data-i18n-placeholder="ph.url"
+                  placeholder="Buscar en YouTube o pegar enlace..."
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </div>
               <button id="btn-add-url" class="url-pill-submit" type="submit" data-i18n-title="tip.add_url" data-i18n-aria="tip.add_url" title="Buscar o añadir enlace" aria-label="Buscar o añadir enlace">
                 <svg class="url-search-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="8.5" cy="8.5" r="5"></circle>
