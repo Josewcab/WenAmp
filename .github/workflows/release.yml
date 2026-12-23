@@ -37,7 +37,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux Tauri & GStreamer dependencies
+      - name: Install Linux Tauri & GStreamer runtime dependencies
         if: matrix.os_label == 'linux'
         run: |
           sudo apt-get update
@@ -46,8 +46,6 @@ jobs:
             libappindicator3-dev \
             librsvg2-dev \
             patchelf \
-            libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad \
             gstreamer1.0-libav
@@ -74,10 +72,6 @@ jobs:
         run: |
           node --check src/app.js
           node --check src/i18n.js
-
-      - name: Run Rust unit & security tests
-        working-directory: src-tauri
-        run: cargo test
 
       - name: Download & SHA-256 verify official yt-dlp (Unix)
         if: matrix.os_label != 'windows'
@@ -120,6 +114,10 @@ jobs:
           if ($expected -ne $actual) { throw "SHA-256 mismatch for yt-dlp.exe!" }
           Remove-Item -Force "bin\yt-dlp\SHA2-256SUMS"
           & "bin\yt-dlp\yt-dlp.exe" --version
+
+      - name: Run Rust unit & security tests
+        working-directory: src-tauri
+        run: cargo test
 
       - name: Build Tauri bundle & upload to Draft Release
         id: tauri
