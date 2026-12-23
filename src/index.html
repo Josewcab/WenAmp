@@ -263,7 +263,7 @@
           <button id="btn-filter-clear" class="mini-btn" type="button" data-i18n-title="tip.filter_close" title="Cerrar filtro">&times;</button>
         </div>
 
-        <!-- Playlist Tabs Strip (Retro Cassette Tabs) -->
+        <!-- Playlist Tabs Strip (Normal Playlist Selector + Reserved Discover Slot) -->
         <div class="playlist-tabs-bar">
           <div id="playlist-tabs" class="playlist-tabs" role="tablist" aria-label="Playlists"></div>
           <button id="btn-new-pl" class="pl-tab-add" type="button" data-i18n-title="tip.new_pl" title="Nueva playlist">+</button>
@@ -286,6 +286,8 @@
               </svg>
             </button>
           </div>
+          <div id="pl-picker-backdrop" class="pl-picker-backdrop hidden" aria-hidden="true"></div>
+          <div id="pl-picker-menu" class="pl-picker-menu hidden" role="listbox" aria-hidden="true"></div>
         </div>
         <input id="import-file-input" type="file" accept=".json,.wenamp.json,.buenamp.json,application/json" class="hidden-file-input" aria-hidden="true" />
         <input id="local-audio-input" type="file" accept=".mp3,.flac,.wav,.ogg,.m4a,.opus,.aac,audio/*" multiple class="hidden-file-input" aria-hidden="true" />

@@ -87,6 +87,8 @@
     filterInput: document.getElementById("filter-input"),
     btnFilterClear: document.getElementById("btn-filter-clear"),
     playlistTabs: document.getElementById("playlist-tabs"),
+    plPickerBackdrop: document.getElementById("pl-picker-backdrop"),
+    plPickerMenu: document.getElementById("pl-picker-menu"),
     btnNewPl: document.getElementById("btn-new-pl"),
     btnDiscover: document.getElementById("btn-discover"),
     btnRenamePl: document.getElementById("btn-rename-pl"),
@@ -138,6 +140,7 @@
   const MAX_UI_SCALE = 2.0;
   const UI_SCALE_STEP = 0.1;
   const UI_SCALE_PRESETS = [1.1, 1.2, 1.3, 1.4, 1.5, 1.75, 2.0];
+  const DISCOVER_PLAYLIST_ID = "__discover__";
 
   // App State
   const state = {
@@ -156,6 +159,9 @@
     uiScale: DEFAULT_UI_SCALE,
     playlists: [{ id: "default", name: "Playlist 1", tracks: [] }],
     activePlaylistId: "default",
+    lastNormalPlaylistId: "default",
+    plPickerOpen: false,
+    plPickerFocusIdx: 0,
     playingPlaylistId: null,
     loadingPlaylistId: null,
     shufflePlaylistId: null,
@@ -1270,10 +1276,191 @@
   }
 
   // Renderers (strictly DOM-safe: zero innerHTML)
+  function getNormalPlaylists() {
+    return state.playlists.filter((p) => !p.isDiscover && p.id !== DISCOVER_PLAYLIST_ID);
+  }
+
+  function getDiscoverPlaylist() {
+    return state.playlists.find((p) => p.isDiscover || p.id === DISCOVER_PLAYLIST_ID) || null;
+  }
+
+  function getShownNormalPlaylist() {
+    const normals = getNormalPlaylists();
+    if (normals.length === 0) return state.playlists[0] || null;
+    const active = normals.find((p) => p.id === state.activePlaylistId);
+    if (active) {
+      state.lastNormalPlaylistId = active.id;
+      return active;
+    }
+    const remembered = normals.find((p) => p.id === state.lastNormalPlaylistId);
+    if (remembered) return remembered;
+    state.lastNormalPlaylistId = normals[0].id;
+    return normals[0];
+  }
+
+  function createChevronSvg() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 12 12");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M2.5 4.2L6 7.8L9.5 4.2");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function formatPlaylistSummaryMeta(pl) {
+    const count = pl.tracks.length;
+    const totalSec = pl.tracks.reduce(
+      (acc, tr) => acc + (Number.isFinite(tr.duration) && tr.duration > 0 ? tr.duration : 0),
+      0
+    );
+    if (totalSec > 0) {
+      return `${count} · ${formatTime(totalSec)}`;
+    }
+    return String(count);
+  }
+
+  function closePlaylistPicker() {
+    if (!state.plPickerOpen) return;
+    state.plPickerOpen = false;
+    if (el.plPickerMenu) {
+      el.plPickerMenu.classList.add("hidden");
+      el.plPickerMenu.setAttribute("aria-hidden", "true");
+    }
+    if (el.plPickerBackdrop) {
+      el.plPickerBackdrop.classList.add("hidden");
+    }
+    const selTab = el.playlistTabs?.querySelector(".pl-tab-selector");
+    if (selTab) {
+      selTab.classList.remove("picker-open");
+      selTab.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function renderPlaylistPickerMenu() {
+    if (!el.plPickerMenu) return;
+    const normals = getNormalPlaylists();
+    el.plPickerMenu.textContent = "";
+    if (normals.length === 0) {
+      closePlaylistPicker();
+      return;
+    }
+    if (state.plPickerFocusIdx < 0 || state.plPickerFocusIdx >= normals.length) {
+      state.plPickerFocusIdx = Math.max(
+        0,
+        normals.findIndex((p) => p.id === state.activePlaylistId)
+      );
+    }
+
+    const isAudioPlaying = !el.audio.paused && Boolean(el.audio.src);
+    normals.forEach((pl, idx) => {
+      const isActive = pl.id === state.activePlaylistId;
+      const isPlayingHere = pl.id === state.playingPlaylistId && isAudioPlaying;
+      const isFocused = idx === state.plPickerFocusIdx;
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.role = "option";
+      btn.setAttribute("aria-selected", isActive ? "true" : "false");
+      btn.className =
+        "pl-picker-item" +
+        (isActive ? " is-active" : "") +
+        (isPlayingHere ? " is-playing" : "") +
+        (isFocused ? " is-focused" : "");
+
+      const glyph = document.createElement("span");
+      glyph.className = "pl-picker-glyph";
+      glyph.textContent = isPlayingHere ? "▶" : isActive ? "●" : "";
+
+      const name = document.createElement("span");
+      name.className = "pl-picker-name";
+      name.textContent = pl.name;
+
+      const meta = document.createElement("span");
+      meta.className = "pl-picker-meta";
+      meta.textContent = formatPlaylistSummaryMeta(pl);
+
+      btn.append(glyph, name, meta);
+      btn.addEventListener("mouseenter", () => {
+        state.plPickerFocusIdx = idx;
+        el.plPickerMenu
+          .querySelectorAll(".pl-picker-item.is-focused")
+          .forEach((n) => n.classList.remove("is-focused"));
+        btn.classList.add("is-focused");
+      });
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        closePlaylistPicker();
+        if (pl.id !== state.activePlaylistId) {
+          switchPlaylist(pl.id);
+        }
+      });
+
+      el.plPickerMenu.appendChild(btn);
+    });
+  }
+
+  function openPlaylistPicker() {
+    const normals = getNormalPlaylists();
+    if (normals.length === 0 || !el.plPickerMenu) return;
+    if (state.renamingPlaylistId) {
+      finishRenamePlaylist(true);
+    }
+    hideContextMenu();
+    if (state.searchOpen) {
+      minimizeSearchPanel();
+    }
+    state.plPickerOpen = true;
+    const activeIdx = normals.findIndex((p) => p.id === state.activePlaylistId);
+    state.plPickerFocusIdx = activeIdx >= 0 ? activeIdx : 0;
+    renderPlaylistPickerMenu();
+    el.plPickerMenu.classList.remove("hidden");
+    el.plPickerMenu.setAttribute("aria-hidden", "false");
+    if (el.plPickerBackdrop) {
+      el.plPickerBackdrop.classList.remove("hidden");
+    }
+    const selTab = el.playlistTabs?.querySelector(".pl-tab-selector");
+    if (selTab) {
+      selTab.classList.add("picker-open");
+      selTab.setAttribute("aria-expanded", "true");
+    }
+    const focusedRow = el.plPickerMenu.querySelector(".pl-picker-item.is-focused");
+    if (focusedRow) {
+      focusedRow.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function togglePlaylistPicker() {
+    if (state.plPickerOpen) {
+      closePlaylistPicker();
+    } else {
+      openPlaylistPicker();
+    }
+  }
+
+  if (el.plPickerBackdrop) {
+    el.plPickerBackdrop.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closePlaylistPicker();
+      armCtxDismissSwallow();
+    });
+  }
+
   function switchPlaylist(playlistId) {
+    closePlaylistPicker();
     if (!playlistId || playlistId === state.activePlaylistId) return;
     if (state.renamingPlaylistId) {
       finishRenamePlaylist(true);
+    }
+    const targetPl = state.playlists.find((p) => p.id === playlistId);
+    if (targetPl && !targetPl.isDiscover && targetPl.id !== DISCOVER_PLAYLIST_ID) {
+      state.lastNormalPlaylistId = targetPl.id;
     }
     state.activePlaylistId = playlistId;
     state.filterQuery = "";
@@ -1288,36 +1475,46 @@
     if (!el.playlistTabs) return;
     el.playlistTabs.textContent = "";
     let renameInputEl = null;
-    let activeTabEl = null;
 
-    for (const pl of state.playlists) {
-      const isActive = pl.id === state.activePlaylistId;
-      const isRenaming = pl.id === state.renamingPlaylistId;
-      const isPlayingHere =
-        pl.id === state.playingPlaylistId && !el.audio.paused && Boolean(el.audio.src);
+    const normals = getNormalPlaylists();
+    const shownNormal = getShownNormalPlaylist();
+    const discoverPl = getDiscoverPlaylist();
+    const isAudioPlaying = !el.audio.paused && Boolean(el.audio.src);
+
+    // Slot 1 (left): Normal Playlist Tab-Selector (never overflows horizontally)
+    if (shownNormal) {
+      const isActive = shownNormal.id === state.activePlaylistId;
+      const isRenaming = shownNormal.id === state.renamingPlaylistId;
+      const isPlayingShown = shownNormal.id === state.playingPlaylistId && isAudioPlaying;
+      const isOtherNormalPlaying =
+        !isPlayingShown &&
+        isAudioPlaying &&
+        normals.some((p) => p.id === state.playingPlaylistId);
 
       const tab = document.createElement("div");
       tab.className =
-        "pl-tab" +
+        "pl-tab pl-tab-selector" +
         (isActive ? " active" : "") +
-        (isPlayingHere ? " is-playing" : "") +
-        (pl.isDiscover ? " is-discover" : "");
+        (isPlayingShown ? " is-playing" : "") +
+        (state.plPickerOpen ? " picker-open" : "");
       tab.setAttribute("role", "tab");
       tab.setAttribute("aria-selected", isActive ? "true" : "false");
-      tab.dataset.playlistId = pl.id;
+      tab.setAttribute("aria-haspopup", "listbox");
+      tab.setAttribute("aria-expanded", state.plPickerOpen ? "true" : "false");
+      tab.dataset.playlistId = shownNormal.id;
       tab.tabIndex = isActive ? 0 : -1;
       const trackCountText =
-        pl.tracks.length === 1
+        shownNormal.tracks.length === 1
           ? t("pl.track_one")
-          : t("pl.track_many", { count: pl.tracks.length });
-      tab.title = t("tip.tab_info", { name: pl.name, count: trackCountText });
+          : t("pl.track_many", { count: shownNormal.tracks.length });
+      tab.title = t("tip.pl_selector", { name: shownNormal.name, count: trackCountText });
 
       if (isRenaming) {
         const input = document.createElement("input");
         input.className = "pl-tab-rename-input";
         input.type = "text";
         input.maxLength = 48;
-        input.value = pl.name;
+        input.value = shownNormal.name;
         input.setAttribute("aria-label", t("aria.rename_input"));
         input.addEventListener("click", (ev) => ev.stopPropagation());
         input.addEventListener("dblclick", (ev) => ev.stopPropagation());
@@ -1334,48 +1531,125 @@
         tab.appendChild(input);
         renameInputEl = input;
       } else {
-        if (pl.isDiscover) {
-          tab.appendChild(createDiscoverFlameSvg("pl-tab-discover-glyph"));
+        if (isOtherNormalPlaying) {
+          const dot = document.createElement("span");
+          dot.className = "pl-tab-playing-dot";
+          dot.setAttribute("aria-hidden", "true");
+          tab.appendChild(dot);
         }
+
         const nameSpan = document.createElement("span");
         nameSpan.className = "pl-tab-name";
-        nameSpan.textContent = pl.name;
+        nameSpan.textContent = shownNormal.name;
         tab.appendChild(nameSpan);
 
         const countSpan = document.createElement("span");
         countSpan.className = "pl-tab-count";
-        countSpan.textContent = String(pl.tracks.length);
+        countSpan.textContent = String(shownNormal.tracks.length);
         tab.appendChild(countSpan);
 
-        tab.addEventListener("click", () => switchPlaylist(pl.id));
+        const chev = document.createElement("span");
+        chev.className = "pl-tab-chevron";
+        chev.appendChild(createChevronSvg());
+        chev.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          togglePlaylistPicker();
+        });
+        tab.appendChild(chev);
+
+        tab.addEventListener("click", () => {
+          if (shownNormal.id !== state.activePlaylistId) {
+            switchPlaylist(shownNormal.id);
+          } else {
+            togglePlaylistPicker();
+          }
+        });
         tab.addEventListener("dblclick", (ev) => {
           ev.stopPropagation();
-          if (pl.id !== state.activePlaylistId) {
-            switchPlaylist(pl.id);
+          closePlaylistPicker();
+          if (shownNormal.id !== state.activePlaylistId) {
+            switchPlaylist(shownNormal.id);
           }
-          startRenamePlaylist(pl.id);
+          startRenamePlaylist(shownNormal.id);
         });
         tab.addEventListener("keydown", (ev) => {
-          if (ev.key === "Enter" || ev.key === " ") {
+          if (ev.key === "ArrowDown" || ev.key === "Enter" || ev.key === " ") {
             ev.preventDefault();
-            switchPlaylist(pl.id);
+            if (shownNormal.id !== state.activePlaylistId && ev.key !== "ArrowDown") {
+              switchPlaylist(shownNormal.id);
+            } else {
+              togglePlaylistPicker();
+            }
           } else if (ev.key === "F2") {
             ev.preventDefault();
-            startRenamePlaylist(pl.id);
+            closePlaylistPicker();
+            startRenamePlaylist(shownNormal.id);
           }
         });
       }
 
-      if (isActive) activeTabEl = tab;
       el.playlistTabs.appendChild(tab);
     }
 
-    if (el.btnDelPl) {
-      el.btnDelPl.classList.toggle("is-disabled", state.playlists.length <= 1);
+    // Slot 2 (right of playlist selector): Reserved exclusively for Discover when active
+    if (discoverPl) {
+      const isActive = discoverPl.id === state.activePlaylistId;
+      const isPlayingHere = discoverPl.id === state.playingPlaylistId && isAudioPlaying;
+
+      const tab = document.createElement("div");
+      tab.className =
+        "pl-tab is-discover" +
+        (isActive ? " active" : "") +
+        (isPlayingHere ? " is-playing" : "");
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", isActive ? "true" : "false");
+      tab.dataset.playlistId = discoverPl.id;
+      tab.tabIndex = isActive ? 0 : -1;
+      const trackCountText =
+        discoverPl.tracks.length === 1
+          ? t("pl.track_one")
+          : t("pl.track_many", { count: discoverPl.tracks.length });
+      tab.title = `${discoverPl.name} (${trackCountText})`;
+
+      tab.appendChild(createDiscoverFlameSvg("pl-tab-discover-glyph"));
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "pl-tab-name";
+      nameSpan.textContent = discoverPl.name;
+      tab.appendChild(nameSpan);
+
+      const countSpan = document.createElement("span");
+      countSpan.className = "pl-tab-count";
+      countSpan.textContent = String(discoverPl.tracks.length);
+      tab.appendChild(countSpan);
+
+      tab.addEventListener("click", () => switchPlaylist(discoverPl.id));
+      tab.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          switchPlaylist(discoverPl.id);
+        }
+      });
+
+      el.playlistTabs.appendChild(tab);
+    } else {
+      const emptySlot = document.createElement("div");
+      emptySlot.className = "pl-discover-slot-empty";
+      emptySlot.setAttribute("aria-hidden", "true");
+      el.playlistTabs.appendChild(emptySlot);
     }
 
-    if (activeTabEl) {
-      activeTabEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const activePl = getActivePlaylist();
+    const isViewingDiscover = Boolean(activePl && activePl.isDiscover);
+    if (el.btnRenamePl) {
+      el.btnRenamePl.classList.toggle("is-disabled", isViewingDiscover);
+    }
+    if (el.btnDelPl) {
+      el.btnDelPl.classList.toggle("is-disabled", !isViewingDiscover && normals.length <= 1);
+    }
+
+    if (state.plPickerOpen) {
+      renderPlaylistPickerMenu();
     }
     if (renameInputEl) {
       renameInputEl.focus();
@@ -2365,9 +2639,12 @@
 
   // Inline Playlist Rename (directly inside the active cassette tab)
   function startRenamePlaylist(targetId = null) {
+    closePlaylistPicker();
     const pl = targetId
       ? state.playlists.find((p) => p.id === targetId) || getActivePlaylist()
       : getActivePlaylist();
+    if (!pl || pl.isDiscover || pl.id === DISCOVER_PLAYLIST_ID) return;
+    state.lastNormalPlaylistId = pl.id;
     state.activePlaylistId = pl.id;
     state.renamingPlaylistId = pl.id;
     renderPlaylistTabs();
@@ -3583,12 +3860,14 @@
   );
 
   async function deletePlaylistById(targetId) {
-    if (state.playlists.length <= 1) {
+    closePlaylistPicker();
+    const targetPl = state.playlists.find((p) => p.id === targetId);
+    if (!targetPl) return;
+    const isTargetDiscover = Boolean(targetPl.isDiscover || targetPl.id === DISCOVER_PLAYLIST_ID);
+    if (!isTargetDiscover && getNormalPlaylists().length <= 1) {
       setStatus(t("status.min_one_pl"), "");
       return;
     }
-    const targetPl = state.playlists.find((p) => p.id === targetId);
-    if (!targetPl) return;
 
     const countText =
       targetPl.tracks.length === 1
@@ -3600,7 +3879,8 @@
       okLabel: t("confirm.delete_ok"),
       cancelLabel: t("confirm.cancel"),
     });
-    if (!confirmed || state.playlists.length <= 1) return;
+    if (!confirmed) return;
+    if (!isTargetDiscover && getNormalPlaylists().length <= 1) return;
 
     const deletingPlaying = targetId === state.playingPlaylistId;
     const deletingLoading = targetId === state.loadingPlaylistId;
@@ -3609,16 +3889,38 @@
     if (state.renamingPlaylistId === targetId) {
       state.renamingPlaylistId = null;
     }
+    if (isTargetDiscover) {
+      state.discoverPool = [];
+      state.discoverFeeding = false;
+    }
     state.playlists = state.playlists.filter((p) => p.id !== targetId);
 
     if (deletingActive) {
-      const fallback =
-        state.playingPlaylistId && state.playlists.some((p) => p.id === state.playingPlaylistId)
-          ? state.playingPlaylistId
-          : state.playlists[0].id;
+      const normalsLeft = getNormalPlaylists();
+      let fallback = null;
+      if (isTargetDiscover) {
+        fallback =
+          normalsLeft.find((p) => p.id === state.lastNormalPlaylistId)?.id ||
+          normalsLeft[0]?.id ||
+          state.playlists[0]?.id;
+      } else {
+        fallback =
+          (state.playingPlaylistId &&
+            state.playlists.some((p) => p.id === state.playingPlaylistId) &&
+            state.playingPlaylistId) ||
+          normalsLeft[0]?.id ||
+          state.playlists[0]?.id;
+      }
       state.activePlaylistId = fallback;
+      const fallbackPl = state.playlists.find((p) => p.id === fallback);
+      if (fallbackPl && !fallbackPl.isDiscover) {
+        state.lastNormalPlaylistId = fallbackPl.id;
+      }
       state.filterQuery = "";
       el.filterInput.value = "";
+    } else if (state.lastNormalPlaylistId === targetId) {
+      const firstNormal = getNormalPlaylists()[0];
+      if (firstNormal) state.lastNormalPlaylistId = firstNormal.id;
     }
 
     if (deletingPlaying) {
@@ -3637,9 +3939,11 @@
   }
 
   el.btnNewPl.addEventListener("click", () => {
-    const idx = state.playlists.length + 1;
+    closePlaylistPicker();
+    const idx = getNormalPlaylists().length + 1;
     const id = `pl-${Date.now()}`;
     state.playlists.push({ id, name: `Playlist ${idx}`, isDiscover: false, tracks: [] });
+    state.lastNormalPlaylistId = id;
     state.activePlaylistId = id;
     state.filterQuery = "";
     el.filterInput.value = "";
@@ -3650,7 +3954,6 @@
   });
 
   // Discover Mode (ephemeral orange tab with seed picker & progressive +2 related feeding)
-  const DISCOVER_PLAYLIST_ID = "__discover__";
 
   function isDiscoverModalOpen() {
     return el.discoverModal && !el.discoverModal.classList.contains("hidden");
@@ -4383,12 +4686,15 @@
           : file.name.replace(/\.(wenamp|buenamp)\.json$/i, "").replace(/\.json$/i, "").slice(0, 48) || t("pl.imported_name");
 
       const newId = `pl-${Date.now()}`;
-      state.playlists.push({ id: newId, name: rawName, tracks: importedTracks });
+      state.playlists.push({ id: newId, name: rawName, isDiscover: false, tracks: importedTracks });
+      closePlaylistPicker();
+      state.lastNormalPlaylistId = newId;
       state.activePlaylistId = newId;
       state.filterQuery = "";
       el.filterInput.value = "";
       renderPlaylistTabs();
       renderTrackList();
+      updateModeButtons();
       scheduleSave();
       setStatus(t("status.import_ok", { name: rawName, count: importedTracks.length }));
     } catch (_) {
@@ -4734,6 +5040,8 @@
       isDiscover: false,
       tracks: copyTracks,
     });
+    closePlaylistPicker();
+    state.lastNormalPlaylistId = copyId;
     state.activePlaylistId = copyId;
     state.filterQuery = "";
     el.filterInput.value = "";
@@ -4957,11 +5265,49 @@
     }
   });
   window.addEventListener("blur", hideContextMenu);
-  window.addEventListener("resize", hideContextMenu);
+  window.addEventListener("resize", () => {
+    hideContextMenu();
+    closePlaylistPicker();
+  });
   el.trackList.addEventListener("scroll", hideContextMenu);
 
   // Keyboard shortcuts (Winamp-inspired)
   window.addEventListener("keydown", (ev) => {
+    if (state.plPickerOpen) {
+      const normals = getNormalPlaylists();
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        closePlaylistPicker();
+        return;
+      }
+      if (ev.key === "ArrowDown" && normals.length > 0) {
+        ev.preventDefault();
+        state.plPickerFocusIdx = (state.plPickerFocusIdx + 1) % normals.length;
+        renderPlaylistPickerMenu();
+        el.plPickerMenu?.querySelector(".pl-picker-item.is-focused")?.scrollIntoView({
+          block: "nearest",
+        });
+        return;
+      }
+      if (ev.key === "ArrowUp" && normals.length > 0) {
+        ev.preventDefault();
+        state.plPickerFocusIdx = (state.plPickerFocusIdx - 1 + normals.length) % normals.length;
+        renderPlaylistPickerMenu();
+        el.plPickerMenu?.querySelector(".pl-picker-item.is-focused")?.scrollIntoView({
+          block: "nearest",
+        });
+        return;
+      }
+      if (ev.key === "Enter" && normals.length > 0) {
+        ev.preventDefault();
+        const picked = normals[state.plPickerFocusIdx] || normals[0];
+        closePlaylistPicker();
+        if (picked && picked.id !== state.activePlaylistId) {
+          switchPlaylist(picked.id);
+        }
+        return;
+      }
+    }
     if (ev.key === "Escape") {
       if (activeConfirmResolve) {
         ev.preventDefault();
@@ -5107,6 +5453,13 @@
           }));
         }
         state.activePlaylistId = saved.active_playlist_id || state.playlists[0].id;
+        const initNormal =
+          state.playlists.find(
+            (p) => p.id === state.activePlaylistId && !p.isDiscover && p.id !== DISCOVER_PLAYLIST_ID
+          ) || getNormalPlaylists()[0];
+        if (initNormal) {
+          state.lastNormalPlaylistId = initNormal.id;
+        }
 
         // Restore last played track selection (ready for Play, never auto-plays on startup)
         if (state.lastTrackPlaylistId && state.lastTrackId) {
