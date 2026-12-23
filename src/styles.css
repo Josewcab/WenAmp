@@ -1870,19 +1870,25 @@ body {
   max-height: 230px;
   overflow-y: auto;
   z-index: 10020;
-  padding: 4px;
-  border-radius: calc(var(--radius) + 3px);
-  background: var(--surface);
+  padding: 5px;
+  border-radius: calc(var(--radius) + 4px);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface-elev) 72%, var(--surface)) 0%,
+    var(--surface) 100%
+  );
   color: var(--text);
   border: 1px solid var(--search-glow-border);
   box-shadow:
-    0 10px 26px var(--search-shadow-drop),
+    0 12px 28px var(--search-shadow-drop),
     0 0 0 1px var(--search-glow-inner),
     0 0 14px var(--search-glow-outer),
     inset 0 0 10px var(--search-glow-inner),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
   scrollbar-width: thin;
   scrollbar-color: var(--chassis-hi) transparent;
+  transform-origin: top left;
+  animation: wenamp-menu-pop 0.11s ease-out;
 }
 
 .pl-picker-menu.hidden {
@@ -2452,26 +2458,44 @@ body {
   display: none;
 }
 
+@keyframes wenamp-menu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .ctx-menu {
   position: fixed;
   top: 0;
   left: 0;
   z-index: 10020;
-  min-width: 172px;
-  max-width: 224px;
-  padding: 4px;
-  background: var(--surface);
+  min-width: 196px;
+  max-width: 248px;
+  padding: 5px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface-elev) 72%, var(--surface)) 0%,
+    var(--surface) 100%
+  );
   color: var(--text);
-  border: 1px solid var(--chassis-hi);
-  border-right-color: var(--chassis-lo);
-  border-bottom-color: var(--chassis-lo);
-  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--search-glow-border) 72%, var(--chassis-hi));
+  border-radius: calc(var(--radius) + 4px);
   box-shadow:
-    0 8px 22px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 12px 28px var(--search-shadow-drop),
+    0 0 0 1px var(--search-glow-inner),
+    0 0 12px var(--search-glow-outer),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
   display: flex;
   flex-direction: column;
   gap: 1px;
+  user-select: none;
+  transform-origin: top left;
+  animation: wenamp-menu-pop 0.11s ease-out;
 }
 
 .ctx-menu.hidden {
@@ -2482,35 +2506,81 @@ body {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 5px 8px;
+  gap: 8px;
+  padding: 5.5px 9px;
   border: none;
-  border-radius: 3px;
+  border-left: 2px solid transparent;
+  border-radius: calc(var(--radius) + 1px);
   background: transparent;
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 11px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background 0.1s, color 0.1s;
+  transition: background 0.11s ease, color 0.11s ease, border-color 0.11s ease;
+}
+
+.ctx-item-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  opacity: 0.88;
+  transition: color 0.11s ease, opacity 0.11s ease;
+}
+
+.ctx-item-icon svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+  pointer-events: none;
+}
+
+.ctx-item-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ctx-item:hover:not(:disabled) {
   background: var(--pl-active-bg);
   color: var(--pl-active-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.ctx-item:hover:not(:disabled) .ctx-item-icon {
+  color: currentColor;
+  opacity: 1;
+}
+
+.ctx-item.danger .ctx-item-icon {
+  color: color-mix(in srgb, var(--danger) 82%, var(--text-muted));
 }
 
 .ctx-item.danger:hover:not(:disabled) {
-  background: rgba(240, 84, 84, 0.22);
+  background: rgba(240, 84, 84, 0.2);
+  color: var(--danger);
+}
+
+.ctx-item.danger:hover:not(:disabled) .ctx-item-icon {
   color: var(--danger);
 }
 
 .ctx-item.discover-highlight {
   color: var(--discover-accent);
   font-weight: 600;
-  border-left: 2px solid var(--discover-accent);
-  padding-left: 6px;
+  border-left-color: var(--discover-accent);
+}
+
+.ctx-item.discover-highlight .ctx-item-icon {
+  color: var(--discover-accent);
+  opacity: 1;
 }
 
 .ctx-item.discover-highlight:hover:not(:disabled) {
@@ -2519,22 +2589,68 @@ body {
 }
 
 .ctx-item:disabled {
-  opacity: 0.38;
+  opacity: 0.36;
   cursor: default;
 }
 
 .ctx-item-check {
   font-family: var(--font-mono);
   font-size: 10px;
+  font-weight: 700;
   color: var(--accent);
   flex-shrink: 0;
+  margin-left: auto;
+}
+
+.ctx-item-kbd {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  color: var(--text-muted);
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.ctx-item:hover:not(:disabled) .ctx-item-kbd {
+  color: currentColor;
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+
+.ctx-item-arrow {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-muted);
+  opacity: 0.78;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.ctx-item.discover-highlight .ctx-item-arrow {
+  color: var(--discover-accent);
+  opacity: 0.9;
+}
+
+.ctx-item:hover:not(:disabled) .ctx-item-arrow {
+  color: currentColor;
+  opacity: 1;
 }
 
 .ctx-sep {
   height: 1px;
-  margin: 3px 4px;
-  background: var(--border);
-  opacity: 0.7;
+  margin: 4px 6px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--border) 16%,
+    var(--border) 84%,
+    transparent 100%
+  );
+  opacity: 0.78;
 }
 
 /* 8-bit Pixel Dust Canvas Overlay */
@@ -2677,17 +2793,23 @@ body {
   left: 0;
   z-index: 10022;
   width: 214px;
-  border-radius: calc(var(--radius) + 3px);
-  background: var(--surface);
+  border-radius: calc(var(--radius) + 4px);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface-elev) 72%, var(--surface)) 0%,
+    var(--surface) 100%
+  );
   color: var(--text);
   border: 1px solid var(--discover-border, var(--search-glow-border));
   box-shadow:
-    0 10px 26px var(--search-shadow-drop),
+    0 12px 28px var(--search-shadow-drop),
     0 0 12px var(--discover-dim),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  transform-origin: top right;
+  animation: wenamp-menu-pop 0.11s ease-out;
 }
 
 .track-pl-popover.hidden {

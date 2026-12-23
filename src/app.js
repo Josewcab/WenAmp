@@ -4913,9 +4913,52 @@
     el.ctxMenu.textContent = "";
   }
 
+  const CTX_ICON_PATHS = {
+    play: "M4 2.8L12.5 8L4 13.2Z",
+    top: "M3 3h10M8 13V5.5M5 8.5L8 5.5l3 3",
+    bottom: "M3 13h10M8 3v7.5M5 7.5L8 10.5l3-3",
+    send: "M5 12.2a1.7 1.7 0 1 1-3.4 0 1.7 1.7 0 0 1 3.4 0ZM5 12.2V4.5l6.5-1.5v3.8M11.5 9.2v4.6M9.2 11.5h4.6",
+    discover: "M8.3 1.8C8.3 1.8 11.4 4.5 11.4 7.3c0 .8-.2 1.4-.5 1.9.8-.6 1.3-1.6 1.4-2.8 1.2 1.2 1.9 2.7 1.9 4.2 0 2.8-2.4 4.4-5.4 4.4S3.4 13.4 3.4 10.6c0-1.9 1.2-3.4 2.1-4.6.2 1 .6 1.7 1.2 2.1-.3-1.8.6-4.4 1.6-6.3Z",
+    link: "M6.5 9.5l3-3M5.3 11.8l-1.1 1.1a2.4 2.4 0 0 1-3.4-3.4l2.1-2.1a2.4 2.4 0 0 1 3.4 0M10.7 4.2l1.1-1.1a2.4 2.4 0 0 1 3.4 3.4l-2.1 2.1a2.4 2.4 0 0 1-3.4 0",
+    trash: "M2.8 4.2h10.4M6 4.2V2.7h4v1.5M4.5 4.2l.6 9h5.8l.6-9",
+    mini: "M2.2 5.2h11.6v5.6H2.2Z M4.6 8h2.6M10.8 8h.8",
+    pin: "M9.5 2.5l4 4-1.5 1.5-1.2-.3-2.6 2.6.4 1.8-1 1-2.7-2.7-2.4 2.4L2.5 13.5l2.4-2.4-2.7-2.7 1-1 1.8.4 2.6-2.6-.3-1.2Z",
+    eq: "M3.5 3v10M8 3v10M12.5 3v10M2.2 6h2.6M6.7 10.2h2.6M11.2 5.2h2.6",
+    list: "M2.8 4.2h10.4M2.8 8h10.4M2.8 11.8h6.8",
+    search: "M7 11.4a4.4 4.4 0 1 0 0-8.8 4.4 4.4 0 0 0 0 8.8ZM10.4 10.4L13.5 13.5",
+    scale: "M2.8 6V2.8H6M13.2 10v3.2H10M2.8 2.8l4 4M13.2 13.2l-4-4",
+    globe: "M8 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12ZM2.3 6.2h11.4M2.3 9.8h11.4M8 2c1.7 1.6 2.6 3.7 2.6 6S9.7 12.4 8 14c-1.7-1.6-2.6-3.7-2.6-6S6.3 3.6 8 2Z",
+    update: "M13.2 8a5.2 5.2 0 1 1-1.3-3.4M13.2 2.5v2.7h-2.7",
+    back: "M10.5 3.5L5.8 8l4.7 4.5",
+    edit: "M10.8 2.5l2.7 2.7-7.8 7.8H3v-2.7l7.8-7.8Z",
+    copy: "M5.4 5.4h7.8v7.8H5.4Z M2.8 10.6V2.8h7.8",
+    export: "M8 10V2.8M5 5.6L8 2.8l3 2.8M3 10.5v2.7h10v-2.7",
+    plus: "M8 3.2v9.6M3.2 8h9.6",
+    minus: "M3.2 8h9.6",
+    music: "M5.5 12.2a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0ZM13.2 10.8a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0ZM5.5 12.2V4.4l7.7-1.6v8",
+  };
+
+  function createCtxIconSvg(iconName) {
+    const d = CTX_ICON_PATHS[iconName];
+    if (!d) return null;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.55");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+    return svg;
+  }
+
   function showContextMenu(x, y, items) {
     if (!el.ctxMenu || !items || items.length === 0) return;
     el.ctxMenu.textContent = "";
+    const anyIcons = items.some((it) => !it.sep && it.icon);
 
     for (const item of items) {
       if (item.sep) {
@@ -4934,8 +4977,21 @@
       btn.setAttribute("role", "menuitem");
       if (item.disabled) btn.disabled = true;
 
+      if (anyIcons) {
+        const iconSlot = document.createElement("span");
+        iconSlot.className = "ctx-item-icon";
+        const svg = item.icon ? createCtxIconSvg(item.icon) : null;
+        if (svg) iconSlot.appendChild(svg);
+        btn.appendChild(iconSlot);
+      }
+
+      const rawLabel = String(item.label || "");
+      const hasArrowSuffix = /[\s\u00a0]*[▸›]\s*$/.test(rawLabel);
+      const cleanLabel = rawLabel.replace(/[\s\u00a0]*[▸›]\s*$/, "").replace(/^[\s]*[◂‹]\s*/, "");
+
       const label = document.createElement("span");
-      label.textContent = item.label;
+      label.className = "ctx-item-label";
+      label.textContent = cleanLabel || rawLabel;
       btn.appendChild(label);
 
       if (item.checked) {
@@ -4945,10 +5001,14 @@
         btn.appendChild(chk);
       } else if (item.shortcut) {
         const sc = document.createElement("span");
-        sc.className = "ctx-item-check";
-        sc.style.color = "var(--text-muted)";
+        sc.className = "ctx-item-kbd";
         sc.textContent = item.shortcut;
         btn.appendChild(sc);
+      } else if (item.hasSubmenu || hasArrowSuffix) {
+        const arr = document.createElement("span");
+        arr.className = "ctx-item-arrow";
+        arr.textContent = "›";
+        btn.appendChild(arr);
       }
 
       btn.addEventListener("click", (ev) => {
@@ -4999,6 +5059,7 @@
     const items = [
       {
         label: t("ctx.back"),
+        icon: "back",
         keepOpen: true,
         action: () => showDeckContextMenu(x, y),
       },
@@ -5020,18 +5081,21 @@
     const items = [
       {
         label: t("ctx.back"),
+        icon: "back",
         keepOpen: true,
         action: () => showDeckContextMenu(x, y),
       },
       { sep: true },
       {
         label: t("ctx.scale_up"),
+        icon: "plus",
         shortcut: isMacOS ? "⌘+" : "Ctrl++",
         disabled: state.uiScale >= MAX_UI_SCALE - 0.001,
         action: () => applyUiScale(state.uiScale + UI_SCALE_STEP, true),
       },
       {
         label: t("ctx.scale_down"),
+        icon: "minus",
         shortcut: isMacOS ? "⌘-" : "Ctrl+-",
         disabled: state.uiScale <= DEFAULT_UI_SCALE + 0.001,
         action: () => applyUiScale(state.uiScale - UI_SCALE_STEP, true),
@@ -5168,26 +5232,31 @@
     const langShort = i18n ? i18n.getActiveLang().toUpperCase() : "ES";
     const scalePct = Math.round(state.uiScale * 100);
     showContextMenu(x, y, [
-      { label: t("ctx.mini_mode"), action: () => toggleMiniMode(true) },
-      { label: t("ctx.pin"), checked: state.isPinned, action: () => togglePin() },
+      { label: t("ctx.mini_mode"), icon: "mini", action: () => toggleMiniMode(true) },
+      { label: t("ctx.pin"), icon: "pin", checked: state.isPinned, action: () => togglePin() },
       { sep: true },
-      { label: t("ctx.eq"), checked: eqOpen, action: () => toggleEqPanel() },
-      { label: t("ctx.pl"), checked: !state.isShaded, action: () => togglePlaylistShade() },
+      { label: t("ctx.eq"), icon: "eq", checked: eqOpen, action: () => toggleEqPanel() },
+      { label: t("ctx.pl"), icon: "list", checked: !state.isShaded, action: () => togglePlaylistShade() },
       { sep: true },
-      { label: t("ctx.filter"), shortcut: "J", action: () => toggleFilterBar(true) },
+      { label: t("ctx.filter"), icon: "search", shortcut: "J", action: () => toggleFilterBar(true) },
       {
         label: t("ctx.scale", { pct: scalePct }),
+        icon: "scale",
+        hasSubmenu: true,
         keepOpen: true,
         action: () => showScaleMenu(x, y),
       },
       {
         label: t("ctx.language", { label: langShort }),
+        icon: "globe",
+        hasSubmenu: true,
         keepOpen: true,
         action: () => showLanguageMenu(x, y),
       },
       { sep: true },
       {
         label: t("ctx.update_ytdlp"),
+        icon: "update",
         disabled: state.isUpdatingYtdlp,
         action: () => runOfficialYtdlpUpdateFlow(),
       },
@@ -5247,15 +5316,17 @@
     if (!track) return;
 
     const items = [
-      { label: t("ctx.play_now"), action: () => playTrackAt(idx, pl.id) },
+      { label: t("ctx.play_now"), icon: "play", action: () => playTrackAt(idx, pl.id) },
       { sep: true },
       {
         label: t("ctx.move_top"),
+        icon: "top",
         disabled: idx <= 0,
         action: () => reorderTrack(idx, 0),
       },
       {
         label: t("ctx.move_bottom"),
+        icon: "bottom",
         disabled: idx >= pl.tracks.length - 1,
         action: () => reorderTrack(idx, pl.tracks.length - 1),
       },
@@ -5266,6 +5337,8 @@
       items.push({ sep: true });
       items.push({
         label: t("ctx.send_to_pl"),
+        icon: "send",
+        hasSubmenu: true,
         keepOpen: true,
         discoverHighlight: Boolean(pl.isDiscover),
         action: () => showSendToPlaylistMenu(x, y, idx, track),
@@ -5276,10 +5349,12 @@
       items.push({ sep: true });
       items.push({
         label: t("ctx.discover_from"),
+        icon: "discover",
         action: () => launchDiscoverFromTrack(track),
       });
       items.push({
         label: t("ctx.copy_link"),
+        icon: "link",
         action: () => {
           navigator.clipboard
             ?.writeText(track.target)
@@ -5292,6 +5367,7 @@
     items.push({ sep: true });
     items.push({
       label: t("ctx.remove_track"),
+      icon: "trash",
       danger: true,
       action: () => removeTrack(idx),
     });
@@ -5305,6 +5381,7 @@
     const items = [
       {
         label: t("ctx.back"),
+        icon: "back",
         keepOpen: true,
         action: () => showTrackContextMenu(x, y, idx),
       },
@@ -5315,6 +5392,7 @@
       const exists = dest.tracks.some((item) => canonicalTrackKey(item.source, item.target) === key);
       items.push({
         label: dest.name,
+        icon: dest.isDiscover ? "discover" : "music",
         checked: exists,
         action: () => sendTrackToPlaylist(track, dest.id),
       });
@@ -5348,18 +5426,24 @@
     if (tabEl) {
       const plId = tabEl.dataset.playlistId;
       if (!plId) return;
+      const targetPl = state.playlists.find((p) => p.id === plId);
+      const isDisc = Boolean(targetPl && (targetPl.isDiscover || targetPl.id === DISCOVER_PLAYLIST_ID));
       showContextMenu(ev.clientX, ev.clientY, [
         {
           label: t("ctx.rename_pl"),
+          icon: "edit",
           shortcut: "F2",
+          disabled: isDisc,
           action: () => startRenamePlaylist(plId),
         },
         {
           label: t("ctx.duplicate_pl"),
+          icon: "copy",
           action: () => duplicatePlaylist(plId),
         },
         {
           label: t("ctx.export_pl"),
+          icon: "export",
           action: () => {
             if (plId !== state.activePlaylistId) switchPlaylist(plId);
             el.btnExportPl.click();
@@ -5368,8 +5452,9 @@
         { sep: true },
         {
           label: t("ctx.delete_pl"),
+          icon: "trash",
           danger: true,
-          disabled: state.playlists.length <= 1,
+          disabled: !isDisc && getNormalPlaylists().length <= 1,
           action: () => deletePlaylistById(plId),
         },
       ]);
