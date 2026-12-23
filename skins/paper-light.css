@@ -45,6 +45,11 @@
   --tab-active-bg: #fbfaf7;
   --tab-border: #cdc6b8;
   --tab-active-accent: rgba(217, 72, 59, 0.68);
+  --search-glow-border: rgba(217, 72, 59, 0.48);
+  --search-glow-outer: rgba(217, 72, 59, 0.16);
+  --search-glow-inner: rgba(217, 72, 59, 0.08);
+  --search-shadow-drop: rgba(27, 26, 24, 0.2);
+  --search-scrim: rgba(27, 26, 24, 0.22);
   --ctrl-inset-hi: rgba(255, 255, 255, 0.92);
   --ctrl-inset-lo: rgba(120, 112, 98, 0.35);
   --ctrl-icon-fill: #645f55;

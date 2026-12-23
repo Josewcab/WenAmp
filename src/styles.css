@@ -46,6 +46,11 @@
   --tab-active-bg: var(--surface-elev);
   --tab-border: var(--border);
   --tab-active-accent: rgba(59, 228, 156, 0.65);
+  --search-glow-border: color-mix(in srgb, var(--accent) 52%, var(--border));
+  --search-glow-outer: color-mix(in srgb, var(--accent) 24%, transparent);
+  --search-glow-inner: color-mix(in srgb, var(--accent) 12%, transparent);
+  --search-shadow-drop: rgba(0, 0, 0, 0.68);
+  --search-scrim: rgba(0, 0, 0, 0.46);
   --ctrl-inset-hi: rgba(255, 255, 255, 0.12);
   --ctrl-inset-lo: rgba(0, 0, 0, 0.45);
   --ctrl-icon-fill: #c8d2e3;
@@ -1063,7 +1068,20 @@ body {
 
 .url-bar-anchor {
   position: relative;
+  z-index: 60;
   flex-shrink: 0;
+}
+
+.search-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: var(--search-scrim);
+  backdrop-filter: blur(1px);
+}
+
+.search-backdrop.hidden {
+  display: none;
 }
 
 .url-bar {
@@ -1209,22 +1227,23 @@ body {
 /* Floating Search Results Panel (decoupled from search provider) */
 .search-results-panel {
   position: absolute;
-  top: calc(100% - 2px);
+  top: calc(100% - 1px);
   left: 8px;
   right: 8px;
   z-index: 60;
   display: flex;
   flex-direction: column;
-  max-height: 236px;
+  max-height: 242px;
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--chassis-hi);
-  border-right-color: var(--chassis-lo);
-  border-bottom-color: var(--chassis-lo);
-  border-radius: calc(var(--radius) + 2px);
+  border: 1px solid var(--search-glow-border);
+  border-radius: calc(var(--radius) + 3px);
   box-shadow:
-    0 10px 26px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 10px 26px var(--search-shadow-drop),
+    0 0 0 1px var(--search-glow-inner),
+    0 0 14px var(--search-glow-outer),
+    inset 0 0 10px var(--search-glow-inner),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
   overflow: hidden;
 }
 
@@ -1239,7 +1258,7 @@ body {
   gap: 8px;
   padding: 5px 7px 5px 9px;
   background: var(--chassis);
-  border-bottom: 1px solid var(--chassis-lo);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 22%, var(--chassis-lo));
   flex-shrink: 0;
 }
 
@@ -1265,7 +1284,10 @@ body {
 .search-results-list {
   list-style: none;
   overflow-y: auto;
-  padding: 3px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   background: var(--pl-bg);
   flex: 1;
   min-height: 0;
@@ -1293,28 +1315,34 @@ body {
   align-items: center;
   gap: 8px;
   padding: 5px 6px;
-  border-radius: 2px;
+  border-radius: calc(var(--radius) + 1px);
+  border: 1px solid transparent;
   border-left: 2px solid transparent;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
   cursor: pointer;
-  transition: background 0.1s;
+  transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
 }
 
 .search-result-item.is-official {
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
   border-left-color: var(--accent);
   background: var(--accent-dim);
-}
-
-.search-result-item:last-child {
-  border-bottom: none;
+  box-shadow: inset 0 0 10px var(--search-glow-inner);
 }
 
 .search-result-item:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: color-mix(in srgb, var(--accent) 10%, rgba(255, 255, 255, 0.04));
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  box-shadow:
+    0 0 8px var(--search-glow-inner),
+    inset 0 0 10px var(--search-glow-inner);
 }
 
 .search-result-item.is-official:hover {
-  filter: brightness(1.08);
+  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+  border-left-color: var(--accent);
+  box-shadow:
+    0 0 10px var(--search-glow-outer),
+    inset 0 0 12px var(--search-glow-inner);
 }
 
 .search-result-info {

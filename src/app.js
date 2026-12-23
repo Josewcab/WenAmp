@@ -73,6 +73,7 @@
     urlPill: document.getElementById("url-pill"),
     urlInput: document.getElementById("url-input"),
     btnAddUrl: document.getElementById("btn-add-url"),
+    searchBackdrop: document.getElementById("search-backdrop"),
     searchPanel: document.getElementById("search-results-panel"),
     searchPanelTitle: document.getElementById("search-panel-title"),
     btnSearchClose: document.getElementById("btn-search-close"),
@@ -2730,6 +2731,9 @@
     }
     el.searchPanel.classList.add("hidden");
     el.searchPanel.setAttribute("aria-hidden", "true");
+    if (el.searchBackdrop) {
+      el.searchBackdrop.classList.add("hidden");
+    }
   }
 
   function clearSearchState() {
@@ -2754,6 +2758,9 @@
     if (!el.searchPanel) return;
     state.searchOpen = true;
     el.searchPanelTitle.textContent = titleText;
+    if (el.searchBackdrop) {
+      el.searchBackdrop.classList.remove("hidden");
+    }
     el.searchPanel.classList.remove("hidden");
     el.searchPanel.setAttribute("aria-hidden", "false");
   }
@@ -3044,6 +3051,15 @@
       clearSearchState();
       el.urlInput.value = "";
       el.urlInput.focus();
+    });
+  }
+
+  if (el.searchBackdrop) {
+    el.searchBackdrop.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      minimizeSearchPanel();
+      armCtxDismissSwallow();
     });
   }
 
