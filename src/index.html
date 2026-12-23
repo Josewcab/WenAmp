@@ -152,7 +152,7 @@
           <span class="groove"></span>
           <span class="playlist-brand">WENAMP EQUALIZER</span>
           <span class="groove"></span>
-          <button id="btn-eq-close" class="win-btn eq-close-btn" type="button" data-i18n-title="tip.eq_close" title="Ocultar ecualizador">&times;</button>
+          <button id="btn-eq-close" class="close-orb close-orb-sm eq-close-btn" type="button" data-i18n-title="tip.eq_close" data-i18n-aria="tip.eq_close" title="Ocultar ecualizador" aria-label="Ocultar ecualizador"><svg class="close-orb-svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
         </div>
 
         <div class="eq-body">
@@ -242,7 +242,7 @@
           <div id="search-results-panel" class="search-results-panel hidden" role="region" aria-hidden="true">
             <div class="search-panel-header">
               <span id="search-panel-title" class="search-panel-title"></span>
-              <button id="btn-search-close" class="win-btn search-close-btn" type="button" data-i18n-title="tip.close" title="Cerrar">&times;</button>
+              <button id="btn-search-close" class="close-orb close-orb-sm search-close-btn" type="button" data-i18n-title="tip.close" data-i18n-aria="tip.close" title="Cerrar" aria-label="Cerrar"><svg class="close-orb-svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
             </div>
             <ul id="search-results-list" class="search-results-list" role="listbox"></ul>
             <div id="search-panel-empty" class="search-panel-empty hidden"></div>
@@ -260,7 +260,7 @@
             autocomplete="off"
             spellcheck="false"
           />
-          <button id="btn-filter-clear" class="mini-btn" type="button" data-i18n-title="tip.filter_close" title="Cerrar filtro">&times;</button>
+          <button id="btn-filter-clear" class="close-orb" type="button" data-i18n-title="tip.filter_close" data-i18n-aria="tip.filter_close" title="Cerrar filtro" aria-label="Cerrar filtro"><svg class="close-orb-svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
         </div>
 
         <!-- Playlist Tabs Strip (Normal Playlist Selector + Reserved Discover Slot) -->
@@ -378,7 +378,7 @@
             </svg>
             <span id="discover-title" class="confirm-title"></span>
           </div>
-          <button id="discover-x" class="win-btn shortcuts-x-btn" type="button" data-i18n-title="tip.close" title="Cerrar">&times;</button>
+          <button id="discover-x" class="close-orb shortcuts-x-btn" type="button" data-i18n-title="tip.close" data-i18n-aria="tip.close" title="Cerrar" aria-label="Cerrar"><svg class="close-orb-svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
         </div>
         <p id="discover-subtitle" class="discover-subtitle"></p>
         <form id="discover-form" class="discover-form">
@@ -411,7 +411,7 @@
             <img class="shortcuts-logo" src="./wenamp-logo.png" alt="" aria-hidden="true" draggable="false" />
             <span id="shortcuts-title" class="confirm-title"></span>
           </div>
-          <button id="shortcuts-x" class="win-btn shortcuts-x-btn" type="button" data-i18n-title="tip.close" title="Cerrar">&times;</button>
+          <button id="shortcuts-x" class="close-orb shortcuts-x-btn" type="button" data-i18n-title="tip.close" data-i18n-aria="tip.close" title="Cerrar" aria-label="Cerrar"><svg class="close-orb-svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
         </div>
         <div id="shortcuts-list" class="shortcuts-list"></div>
         <div class="shortcuts-footer">
@@ -423,6 +423,8 @@
     <div id="search-backdrop" class="search-backdrop hidden" aria-hidden="true"></div>
     <div id="ctx-backdrop" class="ctx-backdrop hidden" aria-hidden="true"></div>
     <div id="ctx-menu" class="ctx-menu hidden" role="menu" aria-hidden="true"></div>
+    <div id="track-pl-backdrop" class="pl-picker-backdrop hidden" aria-hidden="true"></div>
+    <div id="track-pl-popover" class="track-pl-popover hidden" role="listbox" aria-hidden="true"></div>
     <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
 
     <audio id="audio-el" crossorigin="anonymous" preload="auto"></audio>

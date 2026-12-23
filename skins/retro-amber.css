@@ -48,6 +48,14 @@
   --discover-accent: #ff7034;
   --discover-dim: rgba(255, 112, 52, 0.18);
   --discover-border: rgba(255, 112, 52, 0.56);
+  --close-well: #0b0908;
+  --close-cap-hi: #3a342c;
+  --close-cap-lo: #1d1a16;
+  --close-ring: rgba(246, 200, 130, 0.22);
+  --close-outer-hi: rgba(246, 179, 59, 0.14);
+  --close-inner-lo: rgba(6, 5, 4, 0.76);
+  --close-x: #ff5e4d;
+  --close-glow: rgba(255, 92, 72, 0.64);
   --discover-tab-accent: rgba(255, 112, 52, 0.88);
   --ctrl-inset-hi: rgba(255, 232, 185, 0.14);
   --ctrl-inset-lo: rgba(0, 0, 0, 0.55);

@@ -131,6 +131,8 @@
     shortcutsX: document.getElementById("shortcuts-x"),
     ctxBackdrop: document.getElementById("ctx-backdrop"),
     ctxMenu: document.getElementById("ctx-menu"),
+    trackPlBackdrop: document.getElementById("track-pl-backdrop"),
+    trackPlPopover: document.getElementById("track-pl-popover"),
     fxCanvas: document.getElementById("fx-canvas"),
     audio: document.getElementById("audio-el"),
   };
@@ -162,6 +164,8 @@
     lastNormalPlaylistId: "default",
     plPickerOpen: false,
     plPickerFocusIdx: 0,
+    trackPlPopoverOpen: false,
+    trackPlPopoverRowEl: null,
     playingPlaylistId: null,
     loadingPlaylistId: null,
     shufflePlaylistId: null,
@@ -1313,6 +1317,140 @@
     return svg;
   }
 
+  function createAddToPlaylistNoteSvg() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2.1");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+
+    const noteHead = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    noteHead.setAttribute("cx", "7.2");
+    noteHead.setAttribute("cy", "17.2");
+    noteHead.setAttribute("r", "2.8");
+
+    const stemBeam = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    stemBeam.setAttribute("d", "M10 17.2V6.6l9-2v5.4");
+
+    const plus = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    plus.setAttribute("d", "M17.2 13.6v6.4M14 16.8h6.4");
+
+    svg.append(noteHead, stemBeam, plus);
+    return svg;
+  }
+
+  function closeTrackPlPopover() {
+    if (!state.trackPlPopoverOpen) return;
+    state.trackPlPopoverOpen = false;
+    if (state.trackPlPopoverRowEl) {
+      state.trackPlPopoverRowEl.classList.remove("is-picker-target");
+      state.trackPlPopoverRowEl = null;
+    }
+    if (el.trackPlPopover) {
+      el.trackPlPopover.classList.add("hidden");
+      el.trackPlPopover.setAttribute("aria-hidden", "true");
+    }
+    if (el.trackPlBackdrop) {
+      el.trackPlBackdrop.classList.add("hidden");
+    }
+  }
+
+  function openTrackPlPopover(track, anchorBtn, rowEl) {
+    if (!el.trackPlPopover || !track || !anchorBtn) return;
+    const normals = getNormalPlaylists();
+    if (normals.length === 0) return;
+
+    const wasSameRow = state.trackPlPopoverOpen && state.trackPlPopoverRowEl === rowEl;
+    closeTrackPlPopover();
+    if (wasSameRow) return;
+
+    hideContextMenu();
+    closePlaylistPicker();
+    if (state.searchOpen) {
+      minimizeSearchPanel();
+    }
+
+    el.trackPlPopover.textContent = "";
+
+    const header = document.createElement("div");
+    header.className = "track-pl-popover-header";
+    header.textContent = t("discover.add_to_pl_header");
+    el.trackPlPopover.appendChild(header);
+
+    const list = document.createElement("div");
+    list.className = "track-pl-popover-list";
+    const key = canonicalTrackKey(track.source, track.target);
+
+    for (const destPl of normals) {
+      const alreadyIn = destPl.tracks.some(
+        (item) => canonicalTrackKey(item.source, item.target) === key
+      );
+      const itemBtn = document.createElement("button");
+      itemBtn.type = "button";
+      itemBtn.role = "option";
+      itemBtn.className = "track-pl-popover-item" + (alreadyIn ? " is-saved" : "");
+
+      const glyph = document.createElement("span");
+      glyph.className = "track-pl-popover-glyph";
+      glyph.textContent = alreadyIn ? "✓" : "+";
+
+      const name = document.createElement("span");
+      name.className = "track-pl-popover-name";
+      name.textContent = destPl.name;
+
+      const count = document.createElement("span");
+      count.className = "track-pl-popover-count";
+      count.textContent = String(destPl.tracks.length);
+
+      itemBtn.append(glyph, name, count);
+      itemBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        closeTrackPlPopover();
+        sendTrackToPlaylist(track, destPl.id);
+      });
+      list.appendChild(itemBtn);
+    }
+
+    el.trackPlPopover.appendChild(list);
+    el.trackPlPopover.classList.remove("hidden");
+    el.trackPlPopover.setAttribute("aria-hidden", "false");
+    if (el.trackPlBackdrop) {
+      el.trackPlBackdrop.classList.remove("hidden");
+    }
+
+    state.trackPlPopoverOpen = true;
+    state.trackPlPopoverRowEl = rowEl || null;
+    if (rowEl) rowEl.classList.add("is-picker-target");
+
+    // Position cleanly near the button, flipping upward if close to bottom edge
+    const btnRect = anchorBtn.getBoundingClientRect();
+    const popRect = el.trackPlPopover.getBoundingClientRect();
+    const margin = 8;
+    let left = btnRect.right - popRect.width;
+    if (left < margin) left = margin;
+    if (left + popRect.width > window.innerWidth - margin) {
+      left = Math.max(margin, window.innerWidth - popRect.width - margin);
+    }
+    let top = btnRect.bottom + 4;
+    if (top + popRect.height > window.innerHeight - margin) {
+      top = Math.max(margin, btnRect.top - popRect.height - 4);
+    }
+    el.trackPlPopover.style.left = `${Math.round(left)}px`;
+    el.trackPlPopover.style.top = `${Math.round(top)}px`;
+  }
+
+  if (el.trackPlBackdrop) {
+    el.trackPlBackdrop.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeTrackPlPopover();
+      armCtxDismissSwallow();
+    });
+  }
+
   function formatPlaylistSummaryMeta(pl) {
     const count = pl.tracks.length;
     const totalSec = pl.tracks.reduce(
@@ -1454,6 +1592,7 @@
 
   function switchPlaylist(playlistId) {
     closePlaylistPicker();
+    closeTrackPlPopover();
     if (!playlistId || playlistId === state.activePlaylistId) return;
     if (state.renamingPlaylistId) {
       finishRenamePlaylist(true);
@@ -1757,6 +1896,20 @@
       dur.className = "track-dur";
       dur.textContent = track.duration ? formatTime(track.duration) : "--:--";
 
+      let addPlBtn = null;
+      if (pl.isDiscover) {
+        addPlBtn = document.createElement("button");
+        addPlBtn.className = "track-add-pl";
+        addPlBtn.type = "button";
+        addPlBtn.title = t("tip.add_to_pl");
+        addPlBtn.setAttribute("aria-label", t("tip.add_to_pl"));
+        addPlBtn.appendChild(createAddToPlaylistNoteSvg());
+        addPlBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          openTrackPlPopover(track, addPlBtn, li);
+        });
+      }
+
       const rm = document.createElement("button");
       rm.className = "track-rm";
       rm.type = "button";
@@ -1764,6 +1917,7 @@
       rm.textContent = "×";
       rm.addEventListener("click", (ev) => {
         ev.stopPropagation();
+        closeTrackPlPopover();
         removeTrack(idx);
       });
 
@@ -1782,7 +1936,7 @@
       if (canDrag) {
         li.addEventListener("pointerdown", (ev) => {
           if (ev.button !== 0) return;
-          if (ev.target.closest(".track-rm")) return;
+          if (ev.target.closest(".track-rm, .track-add-pl")) return;
           state.dragFromIndex = idx;
           state.dragTargetIndex = idx;
           state.dragInsertAfter = false;
@@ -1791,14 +1945,15 @@
         });
       }
 
+      const rowTail = addPlBtn ? [dur, addPlBtn, rm] : [dur, rm];
       if (track.unavailable) {
         const deadBadge = document.createElement("span");
         deadBadge.className = "track-badge-dead";
         deadBadge.textContent = t("track.source_removed");
         deadBadge.title = t("tip.source_removed");
-        li.append(idxEl, info, deadBadge, dur, rm);
+        li.append(idxEl, info, deadBadge, ...rowTail);
       } else {
-        li.append(idxEl, info, dur, rm);
+        li.append(idxEl, info, ...rowTail);
       }
       el.trackList.appendChild(li);
     });
@@ -5268,11 +5423,20 @@
   window.addEventListener("resize", () => {
     hideContextMenu();
     closePlaylistPicker();
+    closeTrackPlPopover();
   });
-  el.trackList.addEventListener("scroll", hideContextMenu);
+  el.trackList.addEventListener("scroll", () => {
+    hideContextMenu();
+    closeTrackPlPopover();
+  });
 
   // Keyboard shortcuts (Winamp-inspired)
   window.addEventListener("keydown", (ev) => {
+    if (state.trackPlPopoverOpen && ev.key === "Escape") {
+      ev.preventDefault();
+      closeTrackPlPopover();
+      return;
+    }
     if (state.plPickerOpen) {
       const normals = getNormalPlaylists();
       if (ev.key === "Escape") {
