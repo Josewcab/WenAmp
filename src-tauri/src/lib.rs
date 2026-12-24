@@ -314,10 +314,34 @@ fn cancel_search(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+async fn extract_discover_tags(
+    state: State<'_, AppState>,
+    seed_video_id: String,
+    seed_title: String,
+    seed_artist: String,
+) -> Result<Vec<String>, String> {
+    Ok(youtube::extract_seed_consensus_tags(
+        &seed_video_id,
+        &seed_title,
+        &seed_artist,
+        &state.proxy,
+        &state.perf,
+    )
+    .await)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn discover_related(
     state: State<'_, AppState>,
     seed_video_id: String,
+    anchor_video_id: Option<String>,
     seed_duration: Option<f64>,
+    seed_title: Option<String>,
+    seed_artist: Option<String>,
+    strict_mode: Option<bool>,
+    tags: Option<Vec<String>>,
+    avoid_artists: Option<Vec<String>>,
     recent_artists: Option<Vec<String>>,
     exclude_ids: Vec<String>,
     exclude_titles: Vec<String>,
@@ -325,9 +349,18 @@ async fn discover_related(
 ) -> Result<Vec<SearchResultItem>, String> {
     let target_limit = limit.unwrap_or(12).clamp(2, 20);
     let recent = recent_artists.unwrap_or_default();
+    let active_tags = tags.unwrap_or_default();
+    let skipped_artists = avoid_artists.unwrap_or_default();
+    let strict = strict_mode.unwrap_or(true);
     if let Some(items) = youtube::fetch_related_music(
         &seed_video_id,
+        anchor_video_id.as_deref(),
         seed_duration,
+        seed_title.as_deref(),
+        seed_artist.as_deref(),
+        strict,
+        &active_tags,
+        &skipped_artists,
         &recent,
         &exclude_ids,
         &exclude_titles,
@@ -875,6 +908,7 @@ pub fn run() {
             log_perf_event,
             search_youtube,
             cancel_search,
+            extract_discover_tags,
             discover_related,
             resolve_playlist,
             prepare_track,

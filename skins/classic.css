@@ -86,8 +86,7 @@
   color: var(--btn-text);
 }
 
-.pl-bottom-btn-danger,
-.confirm-btn-danger {
+.pl-bottom-btn-danger:not(:disabled) {
   background: var(--danger-btn-bg);
   color: var(--danger-btn-text);
 }

@@ -99,6 +99,10 @@ pub struct SavedState {
     pub mini_pos: Option<(i32, i32)>,
     #[serde(default)]
     pub search_history: Vec<String>,
+    #[serde(default = "default_true")]
+    pub discover_strict: bool,
+    #[serde(default)]
+    pub discover_tags: Vec<String>,
     pub playlists: Vec<SavedPlaylist>,
     pub active_playlist_id: Option<String>,
 }
@@ -122,6 +126,8 @@ impl Default for SavedState {
             last_track_id: None,
             mini_pos: None,
             search_history: vec![],
+            discover_strict: true,
+            discover_tags: vec![],
             playlists: vec![SavedPlaylist {
                 id: "default".to_string(),
                 name: "Playlist 1".to_string(),
@@ -379,6 +385,10 @@ struct SettingsFile {
     mini_pos: Option<(i32, i32)>,
     #[serde(default)]
     search_history: Vec<String>,
+    #[serde(default = "default_true")]
+    discover_strict: bool,
+    #[serde(default)]
+    discover_tags: Vec<String>,
     #[serde(default)]
     playlist_order: Vec<String>,
     #[serde(default)]
@@ -623,6 +633,8 @@ pub fn load_saved_state(dirs: &ProjectDirs) -> Result<SavedState, String> {
             last_track_id: settings.last_track_id,
             mini_pos: settings.mini_pos,
             search_history: settings.search_history,
+            discover_strict: settings.discover_strict,
+            discover_tags: settings.discover_tags,
             playlists,
             active_playlist_id,
         });
@@ -737,6 +749,8 @@ pub fn save_saved_state(dirs: &ProjectDirs, state: &SavedState) -> Result<(), St
         last_track_id: state.last_track_id.clone(),
         mini_pos: state.mini_pos,
         search_history: state.search_history.clone(),
+        discover_strict: state.discover_strict,
+        discover_tags: state.discover_tags.clone(),
         playlist_order,
         active_playlist_id: state.active_playlist_id.clone(),
         discover_session,

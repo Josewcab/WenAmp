@@ -1,4 +1,4 @@
-use crate::discover_ranker::{DiscoverRanker, RelatedRawHit};
+use crate::discover_ranker::{DiscoverOptions, DiscoverRanker, RelatedRawHit, TagSample};
 use crate::perflog::PerfLogger;
 use crate::proxy::ProxyState;
 use crate::search_ranker::{RawSearchHit, SearchRanker};
@@ -15,6 +15,8 @@ use url::Url;
 const INNERTUBE_BROWSE_URL: &str = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false";
 const INNERTUBE_SEARCH_URL: &str = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
 const INNERTUBE_NEXT_URL: &str = "https://www.youtube.com/youtubei/v1/next?prettyPrint=false";
+const INNERTUBE_PLAYER_URL: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+const TAG_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 const INNERTUBE_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const SEARCH_CACHE_CAPACITY: usize = 15;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -936,6 +938,8 @@ fn collect_next_renderers(
                                 view_count: None,
                                 from_mix: true,
                                 from_sidebar: false,
+                                from_anchor_mix: false,
+                                from_tag_search: false,
                                 mix_rank: rank,
                             });
                         }
@@ -1002,6 +1006,8 @@ fn collect_next_renderers(
                                 view_count,
                                 from_mix: false,
                                 from_sidebar: true,
+                                from_anchor_mix: false,
+                                from_tag_search: false,
                                 mix_rank: 999,
                             });
                         }
@@ -1022,32 +1028,14 @@ fn collect_next_renderers(
     }
 }
 
-/// Fast native YouTube Radio Mix + Related discovery (~300-450 ms) via InnerTube /next,
-/// delegating ranking, filtering, deduplication & artist cooldown to `DiscoverRanker`.
-pub async fn fetch_related_music(
-    seed_video_id: &str,
-    seed_duration: Option<f64>,
-    recent_artists: &[String],
-    exclude_ids: &[String],
-    exclude_titles: &[String],
-    limit: usize,
+async fn fetch_next_once(
+    video_id: &str,
+    mark_as_anchor: bool,
     proxy: &ProxyState,
-    perf: &PerfLogger,
-) -> Option<Vec<SearchResultItem>> {
-    let seed_id = seed_video_id.trim();
-    if !is_valid_id(seed_id, 16) {
-        return None;
-    }
-
-    let t0 = Instant::now();
-    let endpoint = Url::parse(INNERTUBE_NEXT_URL).ok()?;
-    if proxy.verify_host_public(&endpoint).await.is_err() {
-        return None;
-    }
-
+) -> Option<(Vec<RelatedRawHit>, Vec<RelatedRawHit>)> {
     let body = json!({
-        "videoId": seed_id,
-        "playlistId": format!("RD{}", seed_id),
+        "videoId": video_id,
+        "playlistId": format!("RD{}", video_id),
         "context": {
             "client": web_browse_context()
         }
@@ -1082,10 +1070,321 @@ pub async fn fetch_related_music(
     let mut mix_hits = Vec::new();
     let mut sidebar_hits = Vec::new();
     collect_next_renderers(&json, &mut mix_hits, &mut sidebar_hits);
+    if mark_as_anchor {
+        for h in &mut mix_hits {
+            h.from_anchor_mix = true;
+        }
+    }
+    Some((mix_hits, sidebar_hits))
+}
+
+async fn fetch_player_tag_sample(video_id: &str, proxy: &ProxyState) -> Option<TagSample> {
+    let body = json!({
+        "videoId": video_id,
+        "context": {
+            "client": web_browse_context()
+        }
+    });
+    let body_bytes = serde_json::to_vec(&body).ok()?;
+
+    let resp = tokio::time::timeout(
+        TAG_HTTP_TIMEOUT,
+        proxy
+            .http_client()
+            .post(INNERTUBE_PLAYER_URL)
+            .header("User-Agent", INNERTUBE_UA)
+            .header("Content-Type", "application/json")
+            .header("Origin", "https://www.youtube.com")
+            .body(body_bytes)
+            .send(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+
+    if !resp.status().is_success() {
+        return None;
+    }
+
+    let resp_bytes = tokio::time::timeout(TAG_HTTP_TIMEOUT, resp.bytes())
+        .await
+        .ok()?
+        .ok()?;
+    let json: Value = serde_json::from_slice(&resp_bytes).ok()?;
+    let details = json.get("videoDetails")?.as_object()?;
+    let channel = details
+        .get("author")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let mut keywords: Vec<String> = details
+        .get("keywords")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| item.as_str().map(|s| s.to_string()))
+                .take(40)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    // Also harvest `#hashtags` from `shortDescription` (many modern uploads use hashtags instead of keywords)
+    if let Some(desc) = details.get("shortDescription").and_then(|v| v.as_str()) {
+        for word in desc.split_whitespace() {
+            if let Some(tag) = word.strip_prefix('#') {
+                let clean = tag.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
+                if clean.chars().count() >= 2 && clean.chars().count() <= 24 {
+                    keywords.push(clean.to_string());
+                }
+            }
+        }
+    }
+
+    Some(TagSample { channel, keywords })
+}
+
+/// Extracts statistical consensus ("mode") genre/era/region tags for a selected seed track
+/// in the background (~250-450 ms) by inspecting the seed + up to 4 sibling uploads via InnerTube.
+pub async fn extract_seed_consensus_tags(
+    seed_video_id: &str,
+    seed_title: &str,
+    seed_artist: &str,
+    proxy: &ProxyState,
+    perf: &PerfLogger,
+) -> Vec<String> {
+    let seed_id = seed_video_id.trim();
+    if !is_valid_id(seed_id, 16) {
+        return Vec::new();
+    }
+
+    let t0 = Instant::now();
+    let Ok(player_url) = Url::parse(INNERTUBE_PLAYER_URL) else {
+        return Vec::new();
+    };
+    let Ok(search_url) = Url::parse(INNERTUBE_SEARCH_URL) else {
+        return Vec::new();
+    };
+    if proxy.verify_host_public(&player_url).await.is_err()
+        || proxy.verify_host_public(&search_url).await.is_err()
+    {
+        return Vec::new();
+    }
+
+    // Build clean disambiguated search query from the user's chosen track.
+    // Avoid prepending random fan uploader channel names (e.g. "Kend Ronal") when the title
+    // already carries artist + track (e.g. "Music Book by Tatsuro Yamashita" or "Artist - Song").
+    let is_topic = is_topic_channel_name(seed_artist);
+    let clean_artist = strip_topic_suffix(seed_artist).trim();
+    let clean_title = clean_music_title(seed_title);
+    let title_lower = clean_title.to_lowercase();
+    let title_has_artist_sep = title_lower.contains(" - ")
+        || title_lower.contains(" — ")
+        || title_lower.contains(" – ")
+        || title_lower.contains(" by ")
+        || title_lower.contains('「')
+        || title_lower.contains('【');
+
+    let query = if !clean_artist.is_empty()
+        && clean_artist.to_lowercase() != "youtube"
+        && !title_lower.contains(&clean_artist.to_lowercase())
+        && (is_topic || !title_has_artist_sep)
+    {
+        format!("{} {}", clean_artist, clean_title)
+    } else {
+        clean_title.clone()
+    };
+
+    let mut candidate_ids: Vec<String> = vec![seed_id.to_string()];
+    let mut seen: HashSet<String> = HashSet::new();
+    seen.insert(seed_id.to_string());
+
+    // Run sibling search AND seed Mix (`RD<seed>`) in parallel so even zero-tag fan uploads
+    // inherit consensus genre/era tags from their immediate Mix neighborhood!
+    let (search_res, next_res) = tokio::join!(
+        async {
+            if query.chars().count() >= 3 {
+                innertube_search_once(&query, 6, proxy).await
+            } else {
+                None
+            }
+        },
+        fetch_next_once(seed_id, false, proxy)
+    );
+
+    if let Some(mut hits) = search_res {
+        // Prefer non-Topic uploads first because user uploads carry much richer genre/era tags
+        hits.sort_by_key(|h| h.is_topic_channel);
+        for h in hits {
+            if candidate_ids.len() >= 4 {
+                break;
+            }
+            if !h.is_live && seen.insert(h.id.clone()) {
+                candidate_ids.push(h.id);
+            }
+        }
+    }
+    if let Some((mut mix_hits, _)) = next_res {
+        mix_hits.sort_by_key(|h| h.is_topic_channel);
+        for h in mix_hits {
+            if candidate_ids.len() >= 7 {
+                break;
+            }
+            if !h.is_live && seen.insert(h.id.clone()) {
+                candidate_ids.push(h.id);
+            }
+        }
+    }
+
+    let mut join_set = tokio::task::JoinSet::new();
+    for vid in candidate_ids {
+        let p = proxy.clone();
+        join_set.spawn(async move { fetch_player_tag_sample(&vid, &p).await });
+    }
+
+    let mut samples: Vec<TagSample> = Vec::new();
+    while let Some(res) = join_set.join_next().await {
+        if let Ok(Some(sample)) = res {
+            samples.push(sample);
+        }
+    }
+
+    let tags = DiscoverRanker::extract_consensus_tags(seed_title, seed_artist, &samples, 5);
+    perf.log(
+        "yt.native.discover_tags",
+        &format!(
+            "seed={} samples={} tags={} ms={}",
+            seed_id,
+            samples.len(),
+            tags.join(","),
+            t0.elapsed().as_millis()
+        ),
+    );
+    tags
+}
+
+/// Fast native YouTube Radio Mix + Related discovery (~300-450 ms) via InnerTube /next,
+/// supporting Strict mode (seed-anchored Mix + soft consensus tag boost + tag search backfill)
+/// and Free mode (organic track-to-track radio drift).
+#[allow(clippy::too_many_arguments)]
+pub async fn fetch_related_music(
+    seed_video_id: &str,
+    anchor_video_id: Option<&str>,
+    seed_duration: Option<f64>,
+    seed_title: Option<&str>,
+    seed_artist: Option<&str>,
+    strict_mode: bool,
+    tags: &[String],
+    avoid_artists: &[String],
+    recent_artists: &[String],
+    exclude_ids: &[String],
+    exclude_titles: &[String],
+    limit: usize,
+    proxy: &ProxyState,
+    perf: &PerfLogger,
+) -> Option<Vec<SearchResultItem>> {
+    let seed_id = seed_video_id.trim();
+    if !is_valid_id(seed_id, 16) {
+        return None;
+    }
+
+    let t0 = Instant::now();
+    let endpoint = Url::parse(INNERTUBE_NEXT_URL).ok()?;
+    if proxy.verify_host_public(&endpoint).await.is_err() {
+        return None;
+    }
+
+    let anchor_id = anchor_video_id
+        .map(str::trim)
+        .filter(|id| is_valid_id(id, 16) && *id != seed_id);
+
+    let seed_is_anchor = strict_mode && anchor_id.is_none();
+
+    // Optional parallel tag-guided search in Strict mode once the initial Mix starts getting consumed
+    let tag_query = if strict_mode && !tags.is_empty() && exclude_ids.len() >= 4 {
+        let top_tags: Vec<&str> = tags
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .take(3)
+            .collect();
+        if top_tags.is_empty() {
+            None
+        } else {
+            Some(format!("{} music", top_tags.join(" ")))
+        }
+    } else {
+        None
+    };
+
+    let (primary_res, anchor_res, tag_search_res) = tokio::join!(
+        fetch_next_once(seed_id, seed_is_anchor, proxy),
+        async {
+            if strict_mode {
+                if let Some(aid) = anchor_id {
+                    return fetch_next_once(aid, true, proxy).await;
+                }
+            }
+            None
+        },
+        async {
+            if let Some(ref q) = tag_query {
+                let Ok(su) = Url::parse(INNERTUBE_SEARCH_URL) else {
+                    return None;
+                };
+                if proxy.verify_host_public(&su).await.is_err() {
+                    return None;
+                }
+                return innertube_search_once(q, 10, proxy).await;
+            }
+            None
+        }
+    );
+
+    let mut mix_hits = Vec::new();
+    let mut sidebar_hits = Vec::new();
+
+    if let Some((m, s)) = anchor_res {
+        mix_hits.extend(m);
+        sidebar_hits.extend(s);
+    }
+    if let Some((m, s)) = primary_res {
+        mix_hits.extend(m);
+        sidebar_hits.extend(s);
+    }
+    if let Some(raw_tag_hits) = tag_search_res {
+        for (idx, h) in raw_tag_hits.into_iter().enumerate() {
+            mix_hits.push(RelatedRawHit {
+                id: h.id,
+                title: h.title,
+                channel: h.channel,
+                duration: h.duration,
+                is_live: h.is_live,
+                is_topic_channel: h.is_topic_channel,
+                is_verified_artist: h.is_verified_artist,
+                view_count: h.view_count,
+                from_mix: false,
+                from_sidebar: false,
+                from_anchor_mix: false,
+                from_tag_search: true,
+                mix_rank: 20 + idx,
+            });
+        }
+    }
+
+    if mix_hits.is_empty() && sidebar_hits.is_empty() {
+        return None;
+    }
 
     let excl_ids: HashSet<String> = exclude_ids.iter().cloned().collect();
-
     let safe_limit = limit.clamp(2, 20);
+    let opts = DiscoverOptions {
+        strict_mode,
+        tags,
+        avoid_artists,
+        seed_title,
+        seed_artist,
+    };
+
     let curated = DiscoverRanker::curate(
         seed_id,
         seed_duration,
@@ -1095,13 +1394,16 @@ pub async fn fetch_related_music(
         mix_hits,
         sidebar_hits,
         safe_limit,
+        &opts,
     );
 
     perf.log(
         "yt.native.discover",
         &format!(
-            "seed={} results={} ms={}",
+            "seed={} strict={} tags={} results={} ms={}",
             seed_id,
+            strict_mode,
+            tags.len(),
             curated.len(),
             t0.elapsed().as_millis()
         ),

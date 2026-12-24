@@ -292,6 +292,29 @@
         <input id="import-file-input" type="file" accept=".json,.wenamp.json,.buenamp.json,application/json" class="hidden-file-input" aria-hidden="true" />
         <input id="local-audio-input" type="file" accept=".mp3,.flac,.wav,.ogg,.m4a,.opus,.aac,audio/*" multiple class="hidden-file-input" aria-hidden="true" />
 
+        <!-- Discover Live Mode & Consensus Tags Strip (visible only in Discover tab) -->
+        <div id="discover-bar" class="discover-bar hidden" aria-hidden="true">
+          <div class="discover-mode-seg" role="group" data-i18n-aria="discover.mode_aria" aria-label="Modo Descubrir">
+            <button id="discover-mode-strict" class="discover-seg-btn is-active" type="button" data-i18n="discover.mode_strict" data-i18n-title="discover.mode_strict_tip" title="Fiel a la semilla original y sus tags">Estricto</button>
+            <button id="discover-mode-free" class="discover-seg-btn" type="button" data-i18n="discover.mode_free" data-i18n-title="discover.mode_free_tip" title="Viaje libre canción a canción">Libre</button>
+          </div>
+          <div id="discover-tags-wrap" class="discover-tags-wrap">
+            <div id="discover-tags-list" class="discover-tags-list"></div>
+            <button id="btn-discover-tags-more" class="discover-tags-more-btn hidden" type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+          </div>
+          <input
+            id="discover-tag-input"
+            class="discover-tag-input hidden"
+            type="text"
+            maxlength="24"
+            autocomplete="off"
+            spellcheck="false"
+            data-i18n-placeholder="discover.tag_ph"
+            placeholder="tag..."
+          />
+          <button id="btn-discover-add-tag" class="discover-tag-add-btn" type="button" data-i18n-title="discover.add_tag_tip" title="Añadir tag" aria-label="Añadir tag"><svg class="discover-tag-add-svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7"/></svg></button>
+        </div>
+
         <!-- Draggable Track List -->
         <ul id="track-list" class="track-list" role="listbox" data-i18n-aria="aria.track_list" aria-label="Lista de reproducción"></ul>
 
@@ -354,10 +377,12 @@
       <span id="drag-ghost-dur" class="drag-ghost-dur"></span>
     </div>
     <div id="confirm-modal" class="confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-hidden="true">
-      <div class="confirm-card">
+      <div id="confirm-card" class="confirm-card">
         <div class="confirm-header">
-          <span class="confirm-dot" aria-hidden="true"></span>
-          <span id="confirm-title" class="confirm-title"></span>
+          <div class="confirm-header-left">
+            <span class="confirm-dot" aria-hidden="true"></span>
+            <span id="confirm-title" class="confirm-title"></span>
+          </div>
         </div>
         <p id="confirm-message" class="confirm-message"></p>
         <div id="confirm-diag" class="confirm-diag hidden"></div>
@@ -378,9 +403,15 @@
             </svg>
             <span id="discover-title" class="confirm-title"></span>
           </div>
-          <button id="discover-x" class="close-orb shortcuts-x-btn" type="button" data-i18n-title="tip.close" data-i18n-aria="tip.close" title="Cerrar" aria-label="Cerrar"><svg class="close-orb-svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
         </div>
         <p id="discover-subtitle" class="discover-subtitle"></p>
+        <div class="discover-modal-mode-row">
+          <div class="discover-mode-seg" role="group" data-i18n-aria="discover.mode_aria" aria-label="Modo Descubrir">
+            <button id="discover-modal-strict" class="discover-seg-btn is-active" type="button" data-i18n="discover.mode_strict">Estricto</button>
+            <button id="discover-modal-free" class="discover-seg-btn" type="button" data-i18n="discover.mode_free">Libre</button>
+          </div>
+          <span id="discover-modal-mode-desc" class="discover-modal-mode-desc"></span>
+        </div>
         <form id="discover-form" class="discover-form">
           <input
             id="discover-input"
@@ -425,6 +456,8 @@
     <div id="ctx-menu" class="ctx-menu hidden" role="menu" aria-hidden="true"></div>
     <div id="track-pl-backdrop" class="pl-picker-backdrop hidden" aria-hidden="true"></div>
     <div id="track-pl-popover" class="track-pl-popover hidden" role="listbox" aria-hidden="true"></div>
+    <div id="discover-tags-backdrop" class="pl-picker-backdrop hidden" aria-hidden="true"></div>
+    <div id="discover-tags-popover" class="discover-tags-popover hidden" role="listbox" aria-hidden="true"></div>
     <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
 
     <audio id="audio-el" crossorigin="anonymous" preload="auto"></audio>
