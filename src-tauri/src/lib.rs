@@ -1,6 +1,8 @@
 mod discover_ranker;
 #[cfg(any(target_os = "macos", test))]
 mod macos_audio;
+#[cfg(target_os = "macos")]
+mod macos_window;
 mod media_controls;
 mod perflog;
 mod proxy;
@@ -708,6 +710,14 @@ fn set_ui_scale(
 }
 
 #[tauri::command]
+fn set_window_pinned(window: tauri::WebviewWindow, pinned: bool) -> Result<(), String> {
+    let _ = window.set_always_on_top(pinned);
+    #[cfg(target_os = "macos")]
+    macos_window::apply_pinned_spaces(&window, pinned);
+    Ok(())
+}
+
+#[tauri::command]
 fn enter_mini_window(
     window: tauri::WebviewWindow,
     was_pinned: bool,
@@ -734,6 +744,8 @@ fn enter_mini_window(
     let mh = (BASE_MINI_H * target).round();
     let _ = window.set_min_size(Some(LogicalSize::new(mw, mh)));
     let _ = window.set_always_on_top(true);
+    #[cfg(target_os = "macos")]
+    macos_window::apply_pinned_spaces(&window, true);
     let _ = window.set_size(LogicalSize::new(mw, mh));
 
     if let Some((mx, my)) = saved_mini_pos {
@@ -765,6 +777,8 @@ fn exit_mini_window(
         let w = snap.width.max(min_w);
         let h = snap.height.max(min_h);
         let _ = window.set_always_on_top(snap.was_pinned);
+        #[cfg(target_os = "macos")]
+        macos_window::apply_pinned_spaces(&window, snap.was_pinned);
         let _ = window.set_size(LogicalSize::new(w, h));
 
         if let (Some(sx), Some(sy)) = (snap.x, snap.y) {
@@ -778,6 +792,8 @@ fn exit_mini_window(
         }
     } else {
         let _ = window.set_always_on_top(false);
+        #[cfg(target_os = "macos")]
+        macos_window::apply_pinned_spaces(&window, false);
         let _ = window.set_size(LogicalSize::new(
             (BASE_WIN_W * target).round(),
             (BASE_WIN_H * target).round(),
@@ -934,6 +950,7 @@ pub fn run() {
             update_os_media_state,
             export_playlist_file,
             set_ui_scale,
+            set_window_pinned,
             enter_mini_window,
             exit_mini_window,
             set_window_logical_height,

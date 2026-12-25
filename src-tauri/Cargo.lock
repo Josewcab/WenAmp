@@ -4236,6 +4236,7 @@ version = "0.3.0"
 dependencies = [
  "axum",
  "futures-util",
+ "objc2-app-kit",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

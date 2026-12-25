@@ -24,6 +24,9 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 sha2 = "0.11"
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWindow"] }
+
 [profile.release]
 panic = "abort"
 codegen-units = 1

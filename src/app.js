@@ -5768,7 +5768,11 @@
     state.isPinned = !state.isPinned;
     el.btnPin.classList.toggle("active", state.isPinned);
     try {
-      await currentWindow?.setAlwaysOnTop(state.isPinned);
+      if (invoke) {
+        await invoke("set_window_pinned", { pinned: state.isPinned });
+      } else {
+        await currentWindow?.setAlwaysOnTop(state.isPinned);
+      }
     } catch (_) {}
   }
 
