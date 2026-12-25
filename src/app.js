@@ -215,6 +215,7 @@
     discoverTagsLoading: false,
     discoverTagSeq: 0,
     discoverTagsPopoverOpen: false,
+    discoverPeerCursor: 0,
     discoverLikedTrackIds: [],
     discoverSkippedArtists: [],
     autoSkipChain: 0,
@@ -4330,6 +4331,7 @@
       state.discoverTags = [];
       state.discoverTagsLoading = false;
       state.discoverTagSeq++;
+      state.discoverPeerCursor = 0;
       state.discoverLikedTrackIds = [];
       state.discoverSkippedArtists = [];
     }
@@ -4932,25 +4934,56 @@
       const activeTags = strict ? state.discoverTags.slice(0, 8) : [];
       const avoidArtists = state.discoverSkippedArtists.slice(-10);
 
-      // In Strict mode, anchor directly to the original seed + any track the user explicitly saved (`♪+`)
+      // In Strict mode, keep original seed (`tracks[0]`) as anchor AND pair it in parallel
+      // with a rotating peer artist already discovered in this session (or a `♪+` saved track).
+      // That prevents exhausting the ~6 non-seed artists inside a single RD<seed> Mix while
+      // staying tightly anchored to the original genre (no random-walk drift!).
       let effectiveSeedId = seedId;
       let effectiveSeedDuration = Number.isFinite(seedTrack.duration) ? seedTrack.duration : null;
+      let mutSeedId = effectiveSeedId;
+      let mutSeedDuration = effectiveSeedDuration;
       if (strict && anchorId) {
         const likedIds = state.discoverLikedTrackIds.filter((id) => id && id !== anchorId);
-        if (likedIds.length > 0 && pl.tracks.length >= 4) {
-          effectiveSeedId = likedIds[likedIds.length - 1];
+        const seedArtistLow = String(originalSeed?.artist || "").trim().toLowerCase();
+        const peerCandidates = [];
+        const seenPeerArtists = new Set();
+        for (let i = 1; i < pl.tracks.length; i++) {
+          const tr = pl.tracks[i];
+          const vid = tr && extractYoutubeVideoId(tr.target);
+          if (!vid || vid === anchorId) continue;
+          const artLow = String(tr.artist || "").trim().toLowerCase();
+          if (seedArtistLow && artLow && (artLow === seedArtistLow || artLow.includes(seedArtistLow))) {
+            continue;
+          }
+          const sig = `${tr.artist || ""}||${tr.title || ""}`;
+          if (state.discoverSkippedArtists.includes(sig)) continue;
+          const artKey = artLow || vid;
+          if (!seenPeerArtists.has(artKey)) {
+            seenPeerArtists.add(artKey);
+            peerCandidates.push({ id: vid, duration: tr.duration });
+          }
+        }
+
+        if (likedIds.length > 0 && pl.tracks.length >= 4 && state.discoverPeerCursor % 2 === 0) {
+          mutSeedId = likedIds[likedIds.length - 1];
+          state.discoverPeerCursor++;
+        } else if (peerCandidates.length > 0 && pl.tracks.length >= 4) {
+          const picked = peerCandidates[state.discoverPeerCursor % peerCandidates.length];
+          state.discoverPeerCursor++;
+          mutSeedId = picked.id;
+          if (Number.isFinite(picked.duration)) mutSeedDuration = picked.duration;
         } else {
-          effectiveSeedId = anchorId;
-          effectiveSeedDuration = Number.isFinite(originalSeed.duration)
+          mutSeedId = anchorId;
+          mutSeedDuration = Number.isFinite(originalSeed.duration)
             ? originalSeed.duration
             : effectiveSeedDuration;
         }
       }
 
       let items = await invoke("discover_related", {
-        seedVideoId: effectiveSeedId,
+        seedVideoId: mutSeedId,
         anchorVideoId: strict ? anchorId || null : null,
-        seedDuration: effectiveSeedDuration,
+        seedDuration: mutSeedDuration,
         seedTitle: originalSeed ? String(originalSeed.title || "") : null,
         seedArtist: originalSeed ? String(originalSeed.artist || "") : null,
         strictMode: strict,
@@ -4965,7 +4998,7 @@
       // Fallback to original session seed if the tail track yielded no fresh related tracks
       if ((!Array.isArray(items) || items.length === 0) && pl.tracks.length > 1) {
         const firstId = anchorId;
-        if (firstId && firstId !== effectiveSeedId) {
+        if (firstId && firstId !== mutSeedId) {
           items = await invoke("discover_related", {
             seedVideoId: firstId,
             anchorVideoId: null,
@@ -5028,6 +5061,7 @@
     state.discoverTags = [];
     state.discoverTagsLoading = false;
     state.discoverTagSeq++;
+    state.discoverPeerCursor = 0;
     state.discoverLikedTrackIds = [];
     state.discoverSkippedArtists = [];
 

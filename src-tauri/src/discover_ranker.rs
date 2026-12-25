@@ -1089,6 +1089,13 @@ fn normalize_tag_text(raw: &str) -> String {
         .join(" ")
 }
 
+fn compact_alnum(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
 fn is_seed_self_tag(
     tag: &str,
     seed_artist_clean: &str,
@@ -1096,28 +1103,53 @@ fn is_seed_self_tag(
     seed_core_clean: &str,
     seed_artist_keys: &[String],
 ) -> bool {
-    if !seed_artist_clean.is_empty()
-        && (tag == seed_artist_clean
+    let tag_compact = compact_alnum(tag);
+    if !seed_artist_clean.is_empty() {
+        let artist_compact = compact_alnum(seed_artist_clean);
+        if tag == seed_artist_clean
             || (tag.len() >= 4 && seed_artist_clean.contains(tag))
-            || (seed_artist_clean.len() >= 4 && tag.contains(seed_artist_clean)))
-    {
-        return true;
+            || (seed_artist_clean.len() >= 4 && tag.contains(seed_artist_clean))
+            || (tag_compact.len() >= 4
+                && !artist_compact.is_empty()
+                && (tag_compact == artist_compact
+                    || artist_compact.contains(&tag_compact)
+                    || (artist_compact.len() >= 4 && tag_compact.contains(&artist_compact))))
+        {
+            return true;
+        }
     }
-    if !seed_title_clean.is_empty()
-        && (tag == seed_title_clean
+    if !seed_title_clean.is_empty() {
+        let title_compact = compact_alnum(seed_title_clean);
+        if tag == seed_title_clean
             || (tag.len() >= 5 && seed_title_clean.contains(tag))
-            || (seed_title_clean.len() >= 5 && tag.contains(seed_title_clean)))
-    {
-        return true;
+            || (seed_title_clean.len() >= 5 && tag.contains(seed_title_clean))
+            || (tag_compact.len() >= 5
+                && !title_compact.is_empty()
+                && (tag_compact == title_compact
+                    || title_compact.contains(&tag_compact)
+                    || (title_compact.len() >= 5 && tag_compact.contains(&title_compact))))
+        {
+            return true;
+        }
     }
-    if !seed_core_clean.is_empty()
-        && (tag == seed_core_clean || (seed_core_clean.len() >= 4 && tag.contains(seed_core_clean)))
-    {
-        return true;
+    if !seed_core_clean.is_empty() {
+        let core_compact = compact_alnum(seed_core_clean);
+        if tag == seed_core_clean
+            || (seed_core_clean.len() >= 4 && tag.contains(seed_core_clean))
+            || (tag_compact.len() >= 4
+                && !core_compact.is_empty()
+                && (tag_compact == core_compact
+                    || core_compact.contains(&tag_compact)
+                    || (core_compact.len() >= 4 && tag_compact.contains(&core_compact))))
+        {
+            return true;
+        }
     }
-    seed_artist_keys
-        .iter()
-        .any(|k| k.len() >= 4 && (tag == k || tag.contains(k.as_str()) || k.contains(tag)))
+    seed_artist_keys.iter().any(|k| {
+        let kc = compact_alnum(k);
+        (k.len() >= 4 && (tag == k || tag.contains(k.as_str()) || k.contains(tag)))
+            || (kc.len() >= 4 && !tag_compact.is_empty() && (tag_compact == kc || tag_compact.contains(&kc)))
+    })
 }
 
 fn tag_matches_text(haystack_lower: &str, tag_lower: &str) -> bool {
@@ -1300,6 +1332,26 @@ mod tests {
         assert!(tags.contains(&"80s".to_string()), "got {:?}", tags);
         assert!(tags.contains(&"japanese".to_string()), "got {:?}", tags);
         assert!(!tags.iter().any(|t| t == "music" || t == "official" || t == "viral" || t.contains("tatsuro")));
+
+        // Spaceless hashtag of the seed song itself (e.g. #lavidaesunratico) must also be stripped
+        let juanes_samples = vec![
+            TagSample {
+                channel: "Juanes".into(),
+                keywords: vec!["lavidaesunratico".into(), "pop latino".into(), "rock en español".into()],
+            },
+            TagSample {
+                channel: "LatinMix".into(),
+                keywords: vec!["lavidaesunratico".into(), "pop latino".into(), "rock en español".into()],
+            },
+        ];
+        let juanes_tags = DiscoverRanker::extract_consensus_tags(
+            "Juanes - La Vida Es Un Ratico",
+            "Juanes",
+            &juanes_samples,
+            4,
+        );
+        assert!(!juanes_tags.iter().any(|t| t == "lavidaesunratico"), "got {:?}", juanes_tags);
+        assert!(juanes_tags.contains(&"pop latino".to_string()), "got {:?}", juanes_tags);
     }
 
     #[test]
