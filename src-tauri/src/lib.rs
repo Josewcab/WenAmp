@@ -1,4 +1,6 @@
 mod discover_ranker;
+#[cfg(any(target_os = "macos", test))]
+mod macos_audio;
 mod perflog;
 mod proxy;
 mod search_ranker;

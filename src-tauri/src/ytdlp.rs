@@ -673,6 +673,9 @@ fn collect_audio_candidates(json: &Value) -> Vec<ResolvedAudio> {
                 } else {
                     100.0
                 };
+                #[cfg(target_os = "macos")]
+                let ext_bonus = crate::macos_audio::ext_format_bonus(ext);
+                #[cfg(not(target_os = "macos"))]
                 let ext_bonus = match ext {
                     "m4a" => 10.0,
                     "webm" | "opus" => 5.0,

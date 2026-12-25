@@ -27,6 +27,8 @@ const MAX_REGISTERED_STREAMS: usize = 64;
 const MAX_REDIRECTS: usize = 3;
 const HOST_CACHE_TTL: Duration = Duration::from_secs(180);
 // YouTube IOS/adaptive streams reject open-ended `bytes=0-` with 403; bounded chunks get 206.
+// macOS uses its own dedicated range strategy in `macos_audio.rs`.
+#[cfg(not(target_os = "macos"))]
 const GOOGLEVIDEO_CHUNK_BYTES: u64 = 1024 * 1024;
 
 #[derive(Clone)]
@@ -313,6 +315,16 @@ async fn fetch_with_safe_redirects(
     Err(StatusCode::BAD_GATEWAY)
 }
 
+#[cfg(target_os = "macos")]
+fn bound_googlevideo_range(
+    url: &Url,
+    range: Option<String>,
+    total_len: Option<u64>,
+) -> Option<String> {
+    crate::macos_audio::bound_googlevideo_range(url, range, total_len)
+}
+
+#[cfg(not(target_os = "macos"))]
 fn bound_googlevideo_range(url: &Url, range: Option<String>, total_len: Option<u64>) -> Option<String> {
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     if !host.ends_with(".googlevideo.com") && host != "googlevideo.com" {
@@ -445,6 +457,35 @@ async fn handle_remote_stream(
     let byte_stream = upstream
         .bytes_stream()
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e));
+
+    #[cfg(target_os = "macos")]
+    {
+        let parsed_len = upstream
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok());
+        let cr_str = upstream
+            .headers()
+            .get(header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok());
+        if crate::macos_audio::should_patch_mp4_response(
+            status.as_u16(),
+            &content_type,
+            cr_str,
+            parsed_len,
+        ) {
+            let (patched, patched_stream) =
+                crate::macos_audio::patch_mp4_byte_stream(byte_stream).await;
+            if patched {
+                state.perf.log(
+                    "proxy.macos.moov_patch",
+                    &format!("id={} patched=true len={}", id, parsed_len.unwrap_or(0)),
+                );
+            }
+            return builder.body(Body::from_stream(patched_stream)).unwrap();
+        }
+    }
 
     builder.body(Body::from_stream(byte_stream)).unwrap()
 }

@@ -3557,6 +3557,16 @@
   el.audio.addEventListener("loadedmetadata", () => {
     const pl = getPlayingPlaylist();
     const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
+    if (Number.isFinite(el.audio.duration) && el.audio.duration > 0) {
+      const metaDur =
+        active && Number.isFinite(active.duration) && active.duration > 0
+          ? active.duration.toFixed(1)
+          : "-";
+      logPerf(
+        "ui.audio_meta",
+        `audio_dur=${el.audio.duration.toFixed(2)} meta_dur=${metaDur}`
+      );
+    }
     if (active && Number.isFinite(el.audio.duration) && el.audio.duration > 0 && !active.duration) {
       active.duration = el.audio.duration;
       renderTrackList();
