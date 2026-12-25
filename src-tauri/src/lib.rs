@@ -1,6 +1,7 @@
 mod discover_ranker;
 #[cfg(any(target_os = "macos", test))]
 mod macos_audio;
+mod media_controls;
 mod perflog;
 mod proxy;
 mod search_ranker;
@@ -10,6 +11,7 @@ mod updater;
 mod youtube;
 mod ytdlp;
 
+use media_controls::{OsMediaControls, OsMediaStatePayload};
 use perflog::PerfLogger;
 use proxy::{ProxyState, RegisteredStream};
 use security::safe_resolve_inside;
@@ -31,6 +33,7 @@ struct AppState {
     ytdlp_version: RwLock<String>,
     search_cache: SearchCache,
     search_cancel: Arc<SearchCancellation>,
+    media_controls: Arc<OsMediaControls>,
 }
 
 impl AppState {
@@ -849,6 +852,11 @@ fn import_local_audio(
 }
 
 #[tauri::command]
+fn update_os_media_state(state: State<'_, AppState>, payload: OsMediaStatePayload) {
+    state.media_controls.update_state(&payload);
+}
+
+#[tauri::command]
 fn export_playlist_file(
     state: State<'_, AppState>,
     name: String,
@@ -885,6 +893,15 @@ pub fn run() {
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
 
             let initial_ytdlp_bin = dirs.ytdlp_bin.clone();
+            let media_controls = Arc::new(OsMediaControls::new());
+            if let Some(main_win) = app.get_webview_window("main") {
+                let _ = main_win.set_zoom(DEFAULT_UI_SCALE);
+                let _ = main_win.set_min_size(Some(LogicalSize::new(
+                    (BASE_MIN_W * DEFAULT_UI_SCALE).round(),
+                    (BASE_MIN_H * DEFAULT_UI_SCALE).round(),
+                )));
+                media_controls.init(app.handle(), &main_win, &perf);
+            }
             app.manage(AppState {
                 dirs,
                 proxy,
@@ -893,14 +910,8 @@ pub fn run() {
                 ytdlp_version: RwLock::new("unknown".to_string()),
                 search_cache: SearchCache::new(),
                 search_cancel: Arc::new(SearchCancellation::new()),
+                media_controls,
             });
-            if let Some(main_win) = app.get_webview_window("main") {
-                let _ = main_win.set_zoom(DEFAULT_UI_SCALE);
-                let _ = main_win.set_min_size(Some(LogicalSize::new(
-                    (BASE_MIN_W * DEFAULT_UI_SCALE).round(),
-                    (BASE_MIN_H * DEFAULT_UI_SCALE).round(),
-                )));
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -920,6 +931,7 @@ pub fn run() {
             load_skin,
             load_saved_state,
             save_saved_state,
+            update_os_media_state,
             export_playlist_file,
             set_ui_scale,
             enter_mini_window,

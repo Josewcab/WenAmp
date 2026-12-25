@@ -1193,8 +1193,39 @@
 
   // Windows Media Session API (hardware media keys + taskbar overlay)
   function updateMediaSession(track) {
-    if (!("mediaSession" in navigator)) return;
     const pl = getPlayingPlaylist() || getActivePlaylist();
+    const playbackStatus = !el.audio.src
+      ? "stopped"
+      : el.audio.paused
+        ? "paused"
+        : "playing";
+
+    if (invoke) {
+      const dur =
+        Number.isFinite(el.audio.duration) && el.audio.duration > 0
+          ? el.audio.duration
+          : track && Number.isFinite(track.duration) && track.duration > 0
+            ? track.duration
+            : null;
+      const pos =
+        el.audio.src && Number.isFinite(el.audio.currentTime) && el.audio.currentTime >= 0
+          ? el.audio.currentTime
+          : 0;
+      invoke("update_os_media_state", {
+        payload: {
+          status: playbackStatus,
+          title: track ? track.title || "WenAmp" : null,
+          artist: track ? track.artist || "WenAmp" : null,
+          album: pl ? pl.name || "WenAmp" : "WenAmp",
+          duration: dur,
+          position: pos,
+          volume: state.muted ? 0 : state.volume,
+        },
+      }).catch(() => {});
+      return;
+    }
+
+    if (!("mediaSession" in navigator)) return;
     if (track) {
       try {
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -1204,14 +1235,87 @@
         });
       } catch (_) {}
     }
-    navigator.mediaSession.playbackState = !el.audio.src
-      ? "none"
-      : el.audio.paused
-        ? "paused"
-        : "playing";
+    navigator.mediaSession.playbackState =
+      playbackStatus === "stopped" ? "none" : playbackStatus;
+  }
+
+  function handleOsMediaControlAction(payload) {
+    if (!payload || typeof payload.action !== "string") return;
+    switch (payload.action) {
+      case "play":
+        if (!el.audio.src || el.audio.paused) el.btnPlay.click();
+        break;
+      case "pause":
+        if (el.audio.src && !el.audio.paused) el.btnPause.click();
+        break;
+      case "toggle":
+        if (!el.audio.src || el.audio.paused) el.btnPlay.click();
+        else el.btnPause.click();
+        break;
+      case "next":
+        el.btnNext.click();
+        break;
+      case "previous":
+        el.btnPrev.click();
+        break;
+      case "stop":
+        stopPlayback();
+        break;
+      case "seek_by":
+        if (
+          el.audio.src &&
+          Number.isFinite(el.audio.duration) &&
+          el.audio.duration > 0 &&
+          Number.isFinite(payload.value)
+        ) {
+          el.audio.currentTime = Math.max(
+            0,
+            Math.min(el.audio.duration, el.audio.currentTime + payload.value)
+          );
+          updateTimeDisplay(el.audio.currentTime);
+          const pl = getPlayingPlaylist();
+          updateMediaSession(pl ? pl.tracks[state.currentTrackIndex] : null);
+        }
+        break;
+      case "set_position":
+        if (
+          el.audio.src &&
+          Number.isFinite(el.audio.duration) &&
+          el.audio.duration > 0 &&
+          Number.isFinite(payload.value)
+        ) {
+          el.audio.currentTime = Math.max(0, Math.min(el.audio.duration, payload.value));
+          updateTimeDisplay(el.audio.currentTime);
+          const pl = getPlayingPlaylist();
+          updateMediaSession(pl ? pl.tracks[state.currentTrackIndex] : null);
+        }
+        break;
+      case "set_volume":
+        if (Number.isFinite(payload.value)) {
+          const v = Math.max(0, Math.min(1, payload.value));
+          state.volume = v;
+          state.muted = v <= 0.001;
+          el.volSlider.value = String(Math.round(v * 100));
+          el.audio.volume = state.muted ? 0 : state.volume;
+          scheduleSave();
+          const pl = getPlayingPlaylist();
+          updateMediaSession(pl ? pl.tracks[state.currentTrackIndex] : null);
+        }
+        break;
+      default:
+        break;
+    }
   }
 
   function initMediaSessionHandlers() {
+    const tauriListen = window.__TAURI__?.event?.listen;
+    if (invoke && typeof tauriListen === "function") {
+      tauriListen("wenamp:media-control", (ev) => {
+        handleOsMediaControlAction(ev?.payload);
+      }).catch(() => {});
+      return;
+    }
+
     if (!("mediaSession" in navigator)) return;
     const safeHandler = (action, fn) => {
       try {
@@ -3572,6 +3676,17 @@
       renderTrackList();
     } else {
       updateTimeDisplay();
+    }
+    if (active) {
+      updateMediaSession(active);
+    }
+  });
+
+  el.audio.addEventListener("seeked", () => {
+    const pl = getPlayingPlaylist();
+    const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
+    if (active) {
+      updateMediaSession(active);
     }
   });
 
