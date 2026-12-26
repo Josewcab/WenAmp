@@ -75,6 +75,10 @@ impl DiscoverRanker {
             "ellen show",
             "live on the",
             "live lounge",
+            "medley",
+            "mashup",
+            "megamix",
+            "songs in ",
             "album review",
             "track review",
             "top 10",
@@ -315,6 +319,21 @@ impl DiscoverRanker {
                 | "great music"
                 | "listen"
                 | "streaming"
+                // Generic instrument / role noise (not music genres)
+                | "band"
+                | "drums"
+                | "guitar"
+                | "bass"
+                | "piano"
+                | "vocals"
+                | "singer"
+                | "artist"
+                | "musician"
+                | "group"
+                | "gibson"
+                | "fender"
+                | "acoustic guitar"
+                | "electric guitar"
                 // Portuguese (PT / BR)
                 | "clipe"
                 | "clipe oficial"
@@ -579,6 +598,11 @@ impl DiscoverRanker {
                 if !(2..=28).contains(&char_len) {
                     continue;
                 }
+                // Drop 2-letter ASCII abbreviations / ISO country codes (e.g. "id", "en", "es", "tv", "op")
+                // while keeping 3+ char ASCII genres ("pop", "r&b", "80s", "ska") and 2-char CJK words.
+                if char_len == 2 && norm.is_ascii() && norm.chars().all(|c| c.is_ascii_alphabetic()) {
+                    continue;
+                }
                 if norm.split_whitespace().count() > 3 {
                     continue;
                 }
@@ -813,9 +837,10 @@ impl DiscoverRanker {
                     continue;
                 }
             }
+            let hit_dedup_label = compose_dedup_label(&hit.title, &hit.channel);
             if exclude_titles
                 .iter()
-                .any(|ex| Self::are_duplicate_titles(&hit.title, ex))
+                .any(|ex| Self::are_duplicate_titles(&hit_dedup_label, ex))
             {
                 continue;
             }
@@ -825,7 +850,16 @@ impl DiscoverRanker {
                 let mix_base = if options.strict_mode { 95 } else { 90 };
                 score += mix_base - (hit.mix_rank.min(25) as i32) * 2;
             } else if hit.from_tag_search {
-                score += if options.strict_mode { 62 } else { 42 };
+                let tag_base = if options.strict_mode {
+                    if exclude_ids.len() >= 10 {
+                        78
+                    } else {
+                        64
+                    }
+                } else {
+                    42
+                };
+                score += tag_base;
             } else {
                 score += if options.strict_mode { 24 } else { 40 };
             }
@@ -937,10 +971,11 @@ impl DiscoverRanker {
         // Deduplicate alternate versions of the same song within the current candidate batch
         let mut unique_pool: Vec<RelatedRawHit> = Vec::with_capacity(scored.len());
         for (_, hit) in scored {
-            if unique_pool
-                .iter()
-                .any(|kept| Self::are_duplicate_titles(&kept.title, &hit.title))
-            {
+            let hit_label = compose_dedup_label(&hit.title, &hit.channel);
+            if unique_pool.iter().any(|kept| {
+                let kept_label = compose_dedup_label(&kept.title, &kept.channel);
+                Self::are_duplicate_titles(&kept_label, &hit_label)
+            }) {
                 continue;
             }
             unique_pool.push(hit);
@@ -1017,6 +1052,25 @@ impl DiscoverRanker {
 
 /// Extracts canonical song tokens (stripping MV/Visualizer/Official/Choreography noise while
 /// preserving numbers & percentages like "0%"), used to catch duplicate versions of the same song.
+fn compose_dedup_label(title: &str, channel: &str) -> String {
+    let t = title.trim();
+    let low = t.to_lowercase();
+    let has_sep = low.contains(" - ")
+        || low.contains(" — ")
+        || low.contains(" – ")
+        || low.contains(" by ");
+    let ch = strip_topic_suffix(channel).trim();
+    if !has_sep
+        && !ch.is_empty()
+        && ch.to_lowercase() != "youtube"
+        && !low.contains(&ch.to_lowercase())
+    {
+        format!("{} - {}", ch, t)
+    } else {
+        t.to_string()
+    }
+}
+
 fn canonical_song_tokens(raw_title: &str) -> HashSet<String> {
     const NOISE: &[&str] = &[
         "official",
@@ -1913,5 +1967,20 @@ mod tests {
         ));
         assert!(DiscoverRanker::is_non_music_junk_channel("The Howard Stern Show"));
         assert!(DiscoverRanker::is_non_music_junk_channel("Sing King Karaoke"));
+        // Medleys / mashups blocked
+        assert!(DiscoverRanker::is_non_music_junk_title(
+            "Brit Pop - 4 Songs in 4 Minutes | Parklife, Wonderwall",
+            false
+        ));
+        // Artist + Title dedup catches "Oasis - Wonderwall" vs official "Wonderwall (Remastered)" by channel "Oasis"
+        assert!(DiscoverRanker::are_duplicate_titles(
+            &compose_dedup_label("Oasis - Wonderwall", "MAYELEVRSE"),
+            &compose_dedup_label("Wonderwall (Remastered)", "Oasis")
+        ));
+        // While distinct artists sharing a 1-word song title ("Time") are NEVER confused!
+        assert!(!DiscoverRanker::are_duplicate_titles(
+            &compose_dedup_label("Time", "Pink Floyd - Topic"),
+            &compose_dedup_label("Time", "Hans Zimmer - Topic")
+        ));
     }
 }

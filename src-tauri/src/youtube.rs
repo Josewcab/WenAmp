@@ -17,6 +17,7 @@ const INNERTUBE_SEARCH_URL: &str = "https://www.youtube.com/youtubei/v1/search?p
 const INNERTUBE_NEXT_URL: &str = "https://www.youtube.com/youtubei/v1/next?prettyPrint=false";
 const INNERTUBE_PLAYER_URL: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
 const TAG_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
+const DISCOVER_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 const INNERTUBE_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const SEARCH_CACHE_CAPACITY: usize = 15;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -1052,7 +1053,7 @@ async fn fetch_next_once(
     let body_bytes = serde_json::to_vec(&body).ok()?;
 
     let resp = tokio::time::timeout(
-        SEARCH_HTTP_TIMEOUT,
+        DISCOVER_HTTP_TIMEOUT,
         proxy
             .http_client()
             .post(INNERTUBE_NEXT_URL)
@@ -1070,7 +1071,7 @@ async fn fetch_next_once(
         return None;
     }
 
-    let resp_bytes = tokio::time::timeout(SEARCH_HTTP_TIMEOUT, resp.bytes())
+    let resp_bytes = tokio::time::timeout(DISCOVER_HTTP_TIMEOUT, resp.bytes())
         .await
         .ok()?
         .ok()?;
@@ -1580,7 +1581,13 @@ pub async fn fetch_related_music(
                 if proxy.verify_host_public(&su).await.is_err() {
                     return None;
                 }
-                return innertube_search_once(q, 10, proxy).await;
+                return tokio::time::timeout(
+                    DISCOVER_HTTP_TIMEOUT,
+                    innertube_search_once(q, 10, proxy),
+                )
+                .await
+                .ok()
+                .flatten();
             }
             None
         }

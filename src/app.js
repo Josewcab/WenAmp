@@ -5004,7 +5004,28 @@
     }
   }
 
-  function canonicalDiscoverTokenSet(rawTitle) {
+  function composeDiscoverDedupLabel(title, artist) {
+    const t = String(title || "").trim();
+    const low = t.toLowerCase();
+    const hasSep =
+      low.includes(" - ") || low.includes(" — ") || low.includes(" – ") || low.includes(" by ");
+    const cleanArtist = String(artist || "")
+      .trim()
+      .replace(/\s*-\s*(topic|tema)$/i, "")
+      .trim();
+    if (
+      !hasSep &&
+      cleanArtist &&
+      cleanArtist.toLowerCase() !== "youtube" &&
+      !low.includes(cleanArtist.toLowerCase())
+    ) {
+      return `${cleanArtist} - ${t}`;
+    }
+    return t;
+  }
+
+  function canonicalDiscoverTokenSet(rawTitle, rawArtist = "") {
+    const label = composeDiscoverDedupLabel(rawTitle, rawArtist);
     const noise = new Set([
       "official", "oficial", "mv", "music", "video", "videoclip", "visualizer", "visualiser",
       "debut", "audio", "lyric", "lyrics", "letra", "letras", "lirik", "terjemahan", "paroles",
@@ -5015,7 +5036,7 @@
       "spanish", "english", "feat", "ft", "featuring", "prod", "remastered", "remaster", "the",
       "a", "an", "el", "la", "los", "las", "de", "del", "of", "by", "x", "y", "and",
     ]);
-    const tokens = String(rawTitle || "")
+    const tokens = label
       .toLowerCase()
       .match(/[a-z0-9\u00c0-\u024f]+%?/g) || [];
     const set = new Set();
@@ -5089,7 +5110,7 @@
     const plId = pl.id;
     const existingKeys = new Set(pl.tracks.map((tr) => canonicalTrackKey(tr.source, tr.target)));
     const existingTokenSets = pl.tracks
-      .map((tr) => canonicalDiscoverTokenSet(tr.title))
+      .map((tr) => canonicalDiscoverTokenSet(tr.title, tr.artist))
       .filter((s) => s.size > 0);
     let added = 0;
     let prevDidLookup = false;
@@ -5099,7 +5120,7 @@
       const next = state.discoverPool.shift();
       if (!next || !next.target) continue;
       const origKey = canonicalTrackKey(next.source || "remote", next.target);
-      const tSet = canonicalDiscoverTokenSet(next.title);
+      const tSet = canonicalDiscoverTokenSet(next.title, next.artist);
       if (
         existingKeys.has(origKey) ||
         (tSet.size > 0 && existingTokenSets.some((ex) => areDuplicateDiscoverTokenSets(tSet, ex)))
@@ -5133,7 +5154,7 @@
       existingKeys.add(origKey);
       existingKeys.add(chosenKey);
       if (tSet.size > 0) existingTokenSets.push(tSet);
-      const chosenTSet = canonicalDiscoverTokenSet(chosen.title);
+      const chosenTSet = canonicalDiscoverTokenSet(chosen.title, chosen.artist);
       if (chosenTSet.size > 0) existingTokenSets.push(chosenTSet);
 
       const chosenVid = extractYoutubeVideoId(chosen.target) || chosen.id;
@@ -5195,7 +5216,7 @@
           const origMix = state.discoverMixSeeds.get(vid);
           if (origMix && origMix !== vid) excludeIds.push(origMix);
         }
-        if (tr.title) excludeTitles.push(tr.title);
+        if (tr.title) excludeTitles.push(composeDiscoverDedupLabel(tr.title, tr.artist));
       }
       const recentArtists = pl.tracks
         .slice(-2)
@@ -5223,7 +5244,9 @@
         const seedArtistLow = String(originalSeed?.artist || "").trim().toLowerCase();
         const peerCandidates = [];
         const seenPeerArtists = new Set();
-        for (let i = 1; i < pl.tracks.length; i++) {
+        // Keep Strict peer rotation anchored to the first ~8 closest peer artists discovered
+        // directly around the seed (plus any `♪+` saved tracks) so long sessions never drift away.
+        for (let i = 1; i < pl.tracks.length && peerCandidates.length < 8; i++) {
           const tr = pl.tracks[i];
           const vid = getDiscoverMixSeedId(tr);
           if (!vid || vid === anchorId) continue;
