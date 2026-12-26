@@ -26,6 +26,8 @@ use url::Url;
 const MAX_REGISTERED_STREAMS: usize = 64;
 const MAX_REDIRECTS: usize = 3;
 const HOST_CACHE_TTL: Duration = Duration::from_secs(180);
+const PROBE_HTTP_TIMEOUT: Duration = Duration::from_secs(6);
+const STREAM_HEADERS_TIMEOUT: Duration = Duration::from_secs(12);
 // YouTube IOS/adaptive streams reject open-ended `bytes=0-` with 403; bounded chunks get 206.
 // macOS uses its own dedicated range strategy in `macos_audio.rs`.
 #[cfg(not(target_os = "macos"))]
@@ -137,10 +139,16 @@ impl ProxyState {
         url: &Url,
         headers: &[(String, String)],
     ) -> Result<(u16, Option<u64>, &'static str), String> {
-        // 1. Probe start of stream
-        let resp = fetch_with_safe_redirects(self, url, headers, Some("bytes=0-1"))
-            .await
-            .map_err(|s| format!("start HTTP {}", s.as_u16()))?;
+        // 1. Probe start of stream (bounded by PROBE_HTTP_TIMEOUT so stalled CDN nodes never hang)
+        let resp = fetch_with_safe_redirects(
+            self,
+            url,
+            headers,
+            Some("bytes=0-1"),
+            PROBE_HTTP_TIMEOUT,
+        )
+        .await
+        .map_err(|s| format!("start HTTP {}", s.as_u16()))?;
         let status = resp.status().as_u16();
         if status != 200 && status != 206 {
             return Ok((status, None, "start"));
@@ -165,9 +173,15 @@ impl ProxyState {
                 let tail_start = tot - 2;
                 let tail_end = tot - 1;
                 let tail_range = format!("bytes={}-{}", tail_start, tail_end);
-                let tail_resp = fetch_with_safe_redirects(self, url, headers, Some(&tail_range))
-                    .await
-                    .map_err(|s| format!("tail HTTP {}", s.as_u16()))?;
+                let tail_resp = fetch_with_safe_redirects(
+                    self,
+                    url,
+                    headers,
+                    Some(&tail_range),
+                    PROBE_HTTP_TIMEOUT,
+                )
+                .await
+                .map_err(|s| format!("tail HTTP {}", s.as_u16()))?;
                 let tail_status = tail_resp.status().as_u16();
                 if tail_status != 200 && tail_status != 206 {
                     return Ok((tail_status, total_len, "tail"));
@@ -282,6 +296,7 @@ async fn fetch_with_safe_redirects(
     initial_url: &Url,
     headers: &[(String, String)],
     range: Option<&str>,
+    headers_timeout: Duration,
 ) -> Result<reqwest::Response, StatusCode> {
     let mut current_url = initial_url.clone();
 
@@ -296,7 +311,12 @@ async fn fetch_with_safe_redirects(
             req = req.header(header::RANGE, r);
         }
 
-        let resp = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+        // Bound TTFB / response-header wait so dead keep-alive sockets or stalled CDN nodes
+        // fail fast with 504 instead of hanging `prepare_track` forever.
+        let resp = tokio::time::timeout(headers_timeout, req.send())
+            .await
+            .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
         if resp.status().is_redirection() {
             let loc = resp
                 .headers()
@@ -385,6 +405,7 @@ async fn handle_remote_stream(
         &stream.url,
         &stream.headers,
         range.as_deref(),
+        STREAM_HEADERS_TIMEOUT,
     )
     .await
     {

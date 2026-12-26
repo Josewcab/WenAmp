@@ -213,6 +213,8 @@
     discoverSearchSeq: 0,
     discoverStrict: true,
     discoverTags: [],
+    discoverManualTags: new Set(),
+    discoverDismissedTags: new Set(),
     discoverTagsLoading: false,
     discoverTagSeq: 0,
     discoverSessionSeq: 0,
@@ -2563,9 +2565,10 @@
       return cached.prepared;
     }
     const existing = state.inFlightPrepares.get(key);
-    if (existing) {
-      return existing;
+    if (existing && now - existing.startedAt < 25 * 1000) {
+      return existing.promise;
     }
+    const entry = { startedAt: now, promise: null };
     const promise = invoke("prepare_track", { track, allowRetry })
       .then((prepared) => {
         if (state.streamCache.size >= 48) {
@@ -2576,9 +2579,12 @@
         return prepared;
       })
       .finally(() => {
-        state.inFlightPrepares.delete(key);
+        if (state.inFlightPrepares.get(key) === entry) {
+          state.inFlightPrepares.delete(key);
+        }
       });
-    state.inFlightPrepares.set(key, promise);
+    entry.promise = promise;
+    state.inFlightPrepares.set(key, entry);
     return promise;
   }
 
@@ -4488,6 +4494,8 @@
       state.discoverPool = [];
       state.discoverFeeding = false;
       state.discoverTags = [];
+      state.discoverManualTags = new Set();
+      state.discoverDismissedTags = new Set();
       state.discoverTagsLoading = false;
       state.discoverTagSeq++;
       state.discoverSessionSeq++;
@@ -4852,6 +4860,8 @@
     if (clean.length < 2) return;
     if (state.discoverTags.length >= 8) return;
     if (state.discoverTags.includes(clean)) return;
+    state.discoverManualTags.add(clean);
+    state.discoverDismissedTags.delete(clean);
     state.discoverTags.push(clean);
     state.discoverPool = [];
     renderDiscoverBar();
@@ -4862,9 +4872,69 @@
     const before = state.discoverTags.length;
     state.discoverTags = state.discoverTags.filter((item) => item !== tag);
     if (state.discoverTags.length !== before) {
+      state.discoverManualTags.delete(tag);
+      state.discoverDismissedTags.add(tag);
       state.discoverPool = [];
       renderDiscoverBar();
       scheduleSave();
+    }
+  }
+
+  function applyAutoDiscoverTags(incomingTags, replaceAuto) {
+    const cleanIncoming = [];
+    for (const tg of incomingTags || []) {
+      const clean = String(tg || "").trim().toLowerCase();
+      if (
+        clean.length >= 2 &&
+        !state.discoverDismissedTags.has(clean) &&
+        !cleanIncoming.includes(clean)
+      ) {
+        cleanIncoming.push(clean);
+      }
+    }
+    if (cleanIncoming.length === 0) return false;
+
+    const base = replaceAuto
+      ? state.discoverTags.filter((tg) => state.discoverManualTags.has(tg))
+      : [...state.discoverTags];
+    for (const tg of cleanIncoming) {
+      if (!base.includes(tg) && base.length < 6) {
+        base.push(tg);
+      }
+    }
+    const changed =
+      base.length !== state.discoverTags.length ||
+      base.some((tg, idx) => state.discoverTags[idx] !== tg);
+    if (!changed) return false;
+
+    state.discoverTags = base;
+    // Refresh remaining queued pool on next top-up without wiping it mid-flight
+    if (state.discoverFeeding) {
+      state.discoverPoolStale = true;
+    } else {
+      state.discoverPool = [];
+      state.discoverPoolStale = false;
+    }
+    renderDiscoverBar();
+    scheduleSave();
+    return true;
+  }
+
+  async function refineDiscoverTagsInBackground(seedTrack, mySeq) {
+    if (!invoke || !seedTrack) return;
+    try {
+      const refined = await invoke("refine_discover_tags", {
+        seedTitle: String(seedTrack.title || ""),
+        seedArtist: String(seedTrack.artist || ""),
+      });
+      if (mySeq !== state.discoverTagSeq) return;
+      if (Array.isArray(refined) && refined.length > 0) {
+        // >= 2 curated MusicBrainz genres: replace noisy YouTube auto-tags;
+        // 1 genre: enrich existing YouTube tags without wiping them (0 tags: no-op).
+        applyAutoDiscoverTags(refined, refined.length >= 2);
+      }
+    } catch (_) {
+      // Silent no-op: Phase 2 YouTube tags remain active
     }
   }
 
@@ -4875,33 +4945,20 @@
     const mySeq = ++state.discoverTagSeq;
     state.discoverTagsLoading = true;
     renderDiscoverBar();
+    let shouldRefine = false;
     try {
-      const tags = await invoke("extract_discover_tags", {
+      const res = await invoke("extract_discover_tags", {
         seedVideoId: seedId,
         seedTitle: String(seedTrack.title || ""),
         seedArtist: String(seedTrack.artist || ""),
       });
       if (mySeq !== state.discoverTagSeq) return;
-      if (Array.isArray(tags) && tags.length > 0) {
-        // Merge without overwriting any manual tag the user may have added while loading
-        const merged = [...state.discoverTags];
-        for (const tg of tags) {
-          const clean = String(tg || "").trim().toLowerCase();
-          if (clean.length >= 2 && !merged.includes(clean) && merged.length < 6) {
-            merged.push(clean);
-          }
-        }
-        state.discoverTags = merged;
-        // Refresh remaining queued pool on next top-up so it benefits from consensus tags,
-        // without wiping the pool mid-flight while `feedDiscoverTracks` is resolving the initial pair!
-        if (state.discoverFeeding) {
-          state.discoverPoolStale = true;
-        } else {
-          state.discoverPool = [];
-          state.discoverPoolStale = false;
-        }
-        scheduleSave();
+      const tags = Array.isArray(res) ? res : Array.isArray(res?.tags) ? res.tags : [];
+      const source = typeof res?.source === "string" ? res.source : "youtube";
+      if (tags.length > 0) {
+        applyAutoDiscoverTags(tags, false);
       }
+      shouldRefine = source !== "musicbrainz";
     } catch (_) {
       // Non-fatal: Discover continues cleanly even without tags
     } finally {
@@ -4909,6 +4966,10 @@
         state.discoverTagsLoading = false;
         renderDiscoverBar();
       }
+    }
+    if (shouldRefine && mySeq === state.discoverTagSeq) {
+      // Phase 3: fire-and-forget silent MusicBrainz refinement while initial tracks play
+      refineDiscoverTagsInBackground(seedTrack, mySeq);
     }
   }
 
@@ -5367,6 +5428,8 @@
     state.discoverPoolStale = false;
     state.discoverFeeding = false;
     state.discoverTags = [];
+    state.discoverManualTags = new Set();
+    state.discoverDismissedTags = new Set();
     state.discoverTagsLoading = false;
     state.discoverTagSeq++;
     state.discoverSessionSeq++;

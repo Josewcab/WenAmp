@@ -4,6 +4,7 @@ mod macos_audio;
 #[cfg(target_os = "macos")]
 mod macos_window;
 mod media_controls;
+mod musicbrainz;
 mod perflog;
 mod proxy;
 mod search_ranker;
@@ -320,17 +321,70 @@ fn cancel_search(state: State<'_, AppState>) {
     state.search_cancel.cancel_all();
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct DiscoverTagResult {
+    tags: Vec<String>,
+    source: String,
+}
+
 #[tauri::command]
 async fn extract_discover_tags(
     state: State<'_, AppState>,
     seed_video_id: String,
     seed_title: String,
     seed_artist: String,
-) -> Result<Vec<String>, String> {
-    Ok(youtube::extract_seed_consensus_tags(
+) -> Result<DiscoverTagResult, String> {
+    // Phase 1: single fast MusicBrainz lookup on the obvious artist candidate (~0.5s)
+    let mb_quick = musicbrainz::fetch_quick_genre_tags(
+        &seed_title,
+        &seed_artist,
+        5,
+        &state.proxy,
+        &state.perf,
+    )
+    .await;
+    if mb_quick.len() >= 2 {
+        return Ok(DiscoverTagResult {
+            tags: mb_quick,
+            source: "musicbrainz".to_string(),
+        });
+    }
+
+    // Phase 2: immediate fallback to YouTube consensus tags so Discover never waits
+    let mut tags = mb_quick;
+    let yt_tags = youtube::extract_seed_consensus_tags(
         &seed_video_id,
         &seed_title,
         &seed_artist,
+        &state.proxy,
+        &state.perf,
+    )
+    .await;
+    for t in yt_tags {
+        if tags.len() >= 5 {
+            break;
+        }
+        if !tags.contains(&t) {
+            tags.push(t);
+        }
+    }
+    Ok(DiscoverTagResult {
+        tags,
+        source: "youtube".to_string(),
+    })
+}
+
+#[tauri::command]
+async fn refine_discover_tags(
+    state: State<'_, AppState>,
+    seed_title: String,
+    seed_artist: String,
+) -> Result<Vec<String>, String> {
+    // Phase 3: silent background refinement when Phase 1 missed (paced at 1.1s)
+    Ok(musicbrainz::fetch_deep_genre_tags(
+        &seed_title,
+        &seed_artist,
+        5,
         &state.proxy,
         &state.perf,
     )
@@ -959,6 +1013,7 @@ pub fn run() {
             search_youtube,
             cancel_search,
             extract_discover_tags,
+            refine_discover_tags,
             discover_related,
             resolve_clean_audio_track,
             resolve_playlist,
