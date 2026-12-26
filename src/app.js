@@ -1744,6 +1744,26 @@
     });
   }
 
+  function scrollActiveTrackIntoView({ smooth = true, preferTail = false } = {}) {
+    if (!el.trackList || state.dragActive || state.filterQuery.trim()) return;
+    const pl = getActivePlaylist();
+    if (!pl || pl.id !== state.playingPlaylistId || state.currentTrackIndex < 0) return;
+
+    const behavior = smooth ? "smooth" : "auto";
+    const isNearTail = state.currentTrackIndex >= Math.max(0, pl.tracks.length - 4);
+    if (pl.isDiscover && (preferTail || isNearTail)) {
+      el.trackList.scrollTo({ top: el.trackList.scrollHeight, behavior });
+      return;
+    }
+
+    const row = el.trackList.querySelector(
+      `.track-item[data-index="${state.currentTrackIndex}"]`
+    );
+    if (!row) return;
+    const block = state.shuffle && !pl.isDiscover ? "center" : "nearest";
+    row.scrollIntoView({ behavior, block });
+  }
+
   function switchPlaylist(playlistId) {
     closePlaylistPicker();
     closeTrackPlPopover();
@@ -1760,6 +1780,7 @@
     el.filterInput.value = "";
     renderPlaylistTabs();
     renderTrackList();
+    scrollActiveTrackIntoView({ smooth: false });
     updateModeButtons();
     scheduleSave();
   }
@@ -2727,6 +2748,7 @@
       el.specKbps.textContent = track.bitrate ? String(track.bitrate) : "--";
       renderPlaylistTabs();
       renderTrackList();
+      scrollActiveTrackIntoView({ smooth: true });
       updateTimeDisplay(0);
       syncLoadingIndicators();
 
@@ -5021,6 +5043,13 @@
       insertIntoShufflePending(pl, startIdx, added);
       renderPlaylistTabs();
       renderTrackList();
+      if (
+        pl.id === state.activePlaylistId &&
+        pl.id === state.playingPlaylistId &&
+        state.currentTrackIndex >= Math.max(0, startIdx - 3)
+      ) {
+        scrollActiveTrackIntoView({ smooth: true, preferTail: true });
+      }
       scheduleSave();
       if (pl.id === state.playingPlaylistId && !el.audio.paused && el.audio.src) {
         schedulePrefetchNext(state.currentTrackIndex, state.playSeq, pl.id, 300);
