@@ -1,12 +1,12 @@
 [package]
-name = "wenamp"
-version = "0.3.0"
-description = "Minimalist Winamp-inspired audio player"
-authors = ["WenAmp"]
+name = "wenvox"
+version = "1.0.0"
+description = "Minimalist retro desktop audio player"
+authors = ["WenVox"]
 edition = "2021"
 
 [lib]
-name = "wenamp_lib"
+name = "wenvox_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -22,6 +22,10 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 url = "2"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 sha2 = "0.11"
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWindow"] }
 
 [profile.release]
 panic = "abort"

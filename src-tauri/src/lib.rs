@@ -1,4 +1,10 @@
 mod discover_ranker;
+#[cfg(any(target_os = "macos", test))]
+mod macos_audio;
+#[cfg(target_os = "macos")]
+mod macos_window;
+mod media_controls;
+mod musicbrainz;
 mod perflog;
 mod proxy;
 mod search_ranker;
@@ -8,6 +14,7 @@ mod updater;
 mod youtube;
 mod ytdlp;
 
+use media_controls::{OsMediaControls, OsMediaStatePayload};
 use perflog::PerfLogger;
 use proxy::{ProxyState, RegisteredStream};
 use security::safe_resolve_inside;
@@ -29,6 +36,7 @@ struct AppState {
     ytdlp_version: RwLock<String>,
     search_cache: SearchCache,
     search_cancel: Arc<SearchCancellation>,
+    media_controls: Arc<OsMediaControls>,
 }
 
 impl AppState {
@@ -106,7 +114,7 @@ fn build_anonymous_diagnostic(
         .map(|(k, _)| format!("local:{}", k))
         .unwrap_or_else(|| "none".to_string());
     let diag = format!(
-        "WenAmp v{} | yt-dlp {} | js={} | reason={} | profiles={}",
+        "WenVox v{} | yt-dlp {} | js={} | reason={} | profiles={}",
         env!("CARGO_PKG_VERSION"),
         ytdlp_ver,
         js_tag,
@@ -313,11 +321,103 @@ fn cancel_search(state: State<'_, AppState>) {
     state.search_cancel.cancel_all();
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct DiscoverTagResult {
+    tags: Vec<String>,
+    source: String,
+    rate_limited: bool,
+}
+
 #[tauri::command]
+async fn extract_discover_tags(
+    state: State<'_, AppState>,
+    seed_video_id: String,
+    seed_title: String,
+    seed_artist: String,
+) -> Result<DiscoverTagResult, String> {
+    // Phase 1: single fast MusicBrainz lookup on the obvious artist candidate (~0.5s)
+    let mb_quick = musicbrainz::fetch_quick_genre_tags(
+        &seed_title,
+        &seed_artist,
+        5,
+        &state.proxy,
+        &state.perf,
+    )
+    .await;
+    if mb_quick.tags.len() >= 2 {
+        return Ok(DiscoverTagResult {
+            tags: mb_quick.tags,
+            source: "musicbrainz".to_string(),
+            rate_limited: false,
+        });
+    }
+
+    // Phase 2: immediate fallback to YouTube consensus tags so Discover never waits
+    let mut tags = mb_quick.tags;
+    let yt_tags = youtube::extract_seed_consensus_tags(
+        &seed_video_id,
+        &seed_title,
+        &seed_artist,
+        &state.proxy,
+        &state.perf,
+    )
+    .await;
+    for t in yt_tags {
+        if tags.len() >= 5 {
+            break;
+        }
+        if !tags.contains(&t) {
+            tags.push(t);
+        }
+    }
+    Ok(DiscoverTagResult {
+        tags,
+        source: "youtube".to_string(),
+        rate_limited: mb_quick.rate_limited,
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct RefineDiscoverTagsResult {
+    tags: Vec<String>,
+    rate_limited: bool,
+}
+
+#[tauri::command]
+async fn refine_discover_tags(
+    state: State<'_, AppState>,
+    seed_title: String,
+    seed_artist: String,
+    include_quick: Option<bool>,
+) -> Result<RefineDiscoverTagsResult, String> {
+    // Phase 3: silent background refinement when Phase 1 missed (paced at 1.1s)
+    let res = musicbrainz::fetch_deep_genre_tags(
+        &seed_title,
+        &seed_artist,
+        include_quick.unwrap_or(false),
+        5,
+        &state.proxy,
+        &state.perf,
+    )
+    .await;
+    Ok(RefineDiscoverTagsResult {
+        tags: res.tags,
+        rate_limited: res.rate_limited,
+    })
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn discover_related(
     state: State<'_, AppState>,
     seed_video_id: String,
+    anchor_video_id: Option<String>,
     seed_duration: Option<f64>,
+    seed_title: Option<String>,
+    seed_artist: Option<String>,
+    strict_mode: Option<bool>,
+    tags: Option<Vec<String>>,
+    avoid_artists: Option<Vec<String>>,
     recent_artists: Option<Vec<String>>,
     exclude_ids: Vec<String>,
     exclude_titles: Vec<String>,
@@ -325,9 +425,18 @@ async fn discover_related(
 ) -> Result<Vec<SearchResultItem>, String> {
     let target_limit = limit.unwrap_or(12).clamp(2, 20);
     let recent = recent_artists.unwrap_or_default();
+    let active_tags = tags.unwrap_or_default();
+    let skipped_artists = avoid_artists.unwrap_or_default();
+    let strict = strict_mode.unwrap_or(true);
     if let Some(items) = youtube::fetch_related_music(
         &seed_video_id,
+        anchor_video_id.as_deref(),
         seed_duration,
+        seed_title.as_deref(),
+        seed_artist.as_deref(),
+        strict,
+        &active_tags,
+        &skipped_artists,
         &recent,
         &exclude_ids,
         &exclude_titles,
@@ -350,6 +459,27 @@ async fn discover_related(
         &state.perf,
     )
     .await
+}
+
+#[tauri::command]
+async fn resolve_clean_audio_track(
+    state: State<'_, AppState>,
+    video_id: String,
+    title: String,
+    artist: String,
+    duration: Option<f64>,
+    is_official_audio: Option<bool>,
+) -> Result<Option<youtube::CleanAudioResolution>, String> {
+    Ok(youtube::resolve_clean_audio_version(
+        &video_id,
+        &title,
+        &artist,
+        duration,
+        is_official_audio.unwrap_or(false),
+        &state.proxy,
+        &state.perf,
+    )
+    .await)
 }
 
 #[tauri::command]
@@ -670,6 +800,14 @@ fn set_ui_scale(
 }
 
 #[tauri::command]
+fn set_window_pinned(window: tauri::WebviewWindow, pinned: bool) -> Result<(), String> {
+    let _ = window.set_always_on_top(pinned);
+    #[cfg(target_os = "macos")]
+    macos_window::apply_pinned_spaces(&window, pinned);
+    Ok(())
+}
+
+#[tauri::command]
 fn enter_mini_window(
     window: tauri::WebviewWindow,
     was_pinned: bool,
@@ -696,6 +834,8 @@ fn enter_mini_window(
     let mh = (BASE_MINI_H * target).round();
     let _ = window.set_min_size(Some(LogicalSize::new(mw, mh)));
     let _ = window.set_always_on_top(true);
+    #[cfg(target_os = "macos")]
+    macos_window::apply_pinned_spaces(&window, true);
     let _ = window.set_size(LogicalSize::new(mw, mh));
 
     if let Some((mx, my)) = saved_mini_pos {
@@ -727,6 +867,8 @@ fn exit_mini_window(
         let w = snap.width.max(min_w);
         let h = snap.height.max(min_h);
         let _ = window.set_always_on_top(snap.was_pinned);
+        #[cfg(target_os = "macos")]
+        macos_window::apply_pinned_spaces(&window, snap.was_pinned);
         let _ = window.set_size(LogicalSize::new(w, h));
 
         if let (Some(sx), Some(sy)) = (snap.x, snap.y) {
@@ -740,6 +882,8 @@ fn exit_mini_window(
         }
     } else {
         let _ = window.set_always_on_top(false);
+        #[cfg(target_os = "macos")]
+        macos_window::apply_pinned_spaces(&window, false);
         let _ = window.set_size(LogicalSize::new(
             (BASE_WIN_W * target).round(),
             (BASE_WIN_H * target).round(),
@@ -806,11 +950,16 @@ fn import_local_audio(
     };
     let encoded_name = request
         .headers()
-        .get("x-wenamp-filename")
+        .get("x-wenvox-filename")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     let filename = percent_decode_utf8(encoded_name);
     storage::import_local_media_file(&state.dirs, &filename, raw_bytes)
+}
+
+#[tauri::command]
+fn update_os_media_state(state: State<'_, AppState>, payload: OsMediaStatePayload) {
+    state.media_controls.update_state(&payload);
 }
 
 #[tauri::command]
@@ -837,7 +986,7 @@ pub fn run() {
                 .unwrap_or("none");
             perf.log(
                 "app.start",
-                &format!("WenAmp v{} initialized (local_js={})", env!("CARGO_PKG_VERSION"), js_tag),
+                &format!("WenVox v{} initialized (local_js={})", env!("CARGO_PKG_VERSION"), js_tag),
             );
 
             let media_dir = dirs.media_dir.clone();
@@ -850,6 +999,15 @@ pub fn run() {
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
 
             let initial_ytdlp_bin = dirs.ytdlp_bin.clone();
+            let media_controls = Arc::new(OsMediaControls::new());
+            if let Some(main_win) = app.get_webview_window("main") {
+                let _ = main_win.set_zoom(DEFAULT_UI_SCALE);
+                let _ = main_win.set_min_size(Some(LogicalSize::new(
+                    (BASE_MIN_W * DEFAULT_UI_SCALE).round(),
+                    (BASE_MIN_H * DEFAULT_UI_SCALE).round(),
+                )));
+                media_controls.init(app.handle(), &main_win, &perf);
+            }
             app.manage(AppState {
                 dirs,
                 proxy,
@@ -858,14 +1016,8 @@ pub fn run() {
                 ytdlp_version: RwLock::new("unknown".to_string()),
                 search_cache: SearchCache::new(),
                 search_cancel: Arc::new(SearchCancellation::new()),
+                media_controls,
             });
-            if let Some(main_win) = app.get_webview_window("main") {
-                let _ = main_win.set_zoom(DEFAULT_UI_SCALE);
-                let _ = main_win.set_min_size(Some(LogicalSize::new(
-                    (BASE_MIN_W * DEFAULT_UI_SCALE).round(),
-                    (BASE_MIN_H * DEFAULT_UI_SCALE).round(),
-                )));
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -875,7 +1027,10 @@ pub fn run() {
             log_perf_event,
             search_youtube,
             cancel_search,
+            extract_discover_tags,
+            refine_discover_tags,
             discover_related,
+            resolve_clean_audio_track,
             resolve_playlist,
             prepare_track,
             list_local_media,
@@ -884,14 +1039,16 @@ pub fn run() {
             load_skin,
             load_saved_state,
             save_saved_state,
+            update_os_media_state,
             export_playlist_file,
             set_ui_scale,
+            set_window_pinned,
             enter_mini_window,
             exit_mini_window,
             set_window_logical_height,
         ])
         .run(tauri::generate_context!())
-        .expect("error al iniciar WenAmp");
+        .expect("error al iniciar WenVox");
 }
 
 #[cfg(test)]

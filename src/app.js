@@ -5,7 +5,7 @@
   const tauriWindow = window.__TAURI__?.window;
   const invoke = tauriCore ? tauriCore.invoke : null;
   const currentWindow = tauriWindow ? tauriWindow.getCurrentWindow() : null;
-  const i18n = window.WenAmpI18n;
+  const i18n = window.WenVoxI18n;
   const t = (key, vars = null) => (i18n ? i18n.t(key, vars) : key);
 
   // DOM Elements
@@ -107,6 +107,7 @@
     dragGhostTitle: document.getElementById("drag-ghost-title"),
     dragGhostDur: document.getElementById("drag-ghost-dur"),
     confirmModal: document.getElementById("confirm-modal"),
+    confirmCard: document.getElementById("confirm-card"),
     confirmTitle: document.getElementById("confirm-title"),
     confirmMessage: document.getElementById("confirm-message"),
     confirmDiag: document.getElementById("confirm-diag"),
@@ -123,6 +124,19 @@
     discoverEmpty: document.getElementById("discover-empty"),
     discoverHint: document.getElementById("discover-hint"),
     discoverCancel: document.getElementById("discover-cancel"),
+    discoverBar: document.getElementById("discover-bar"),
+    discoverModeStrict: document.getElementById("discover-mode-strict"),
+    discoverModeFree: document.getElementById("discover-mode-free"),
+    discoverModalStrict: document.getElementById("discover-modal-strict"),
+    discoverModalFree: document.getElementById("discover-modal-free"),
+    discoverModalModeDesc: document.getElementById("discover-modal-mode-desc"),
+    discoverTagsWrap: document.getElementById("discover-tags-wrap"),
+    discoverTagsList: document.getElementById("discover-tags-list"),
+    btnDiscoverTagsMore: document.getElementById("btn-discover-tags-more"),
+    discoverTagsBackdrop: document.getElementById("discover-tags-backdrop"),
+    discoverTagsPopover: document.getElementById("discover-tags-popover"),
+    discoverTagInput: document.getElementById("discover-tag-input"),
+    btnDiscoverAddTag: document.getElementById("btn-discover-add-tag"),
     shortcutsModal: document.getElementById("shortcuts-modal"),
     shortcutsTitle: document.getElementById("shortcuts-title"),
     shortcutsList: document.getElementById("shortcuts-list"),
@@ -194,8 +208,21 @@
     ghostCandidates: [],
     ghostIdx: 0,
     discoverPool: [],
+    discoverPoolStale: false,
     discoverFeeding: false,
     discoverSearchSeq: 0,
+    discoverStrict: true,
+    discoverTags: [],
+    discoverManualTags: new Set(),
+    discoverDismissedTags: new Set(),
+    discoverTagsLoading: false,
+    discoverTagSeq: 0,
+    discoverSessionSeq: 0,
+    discoverTagsPopoverOpen: false,
+    discoverPeerCursor: 0,
+    discoverLikedTrackIds: [],
+    discoverSkippedArtists: [],
+    discoverMixSeeds: new Map(),
     autoSkipChain: 0,
     isSeeking: false,
     isPinned: false,
@@ -1171,25 +1198,129 @@
 
   // Windows Media Session API (hardware media keys + taskbar overlay)
   function updateMediaSession(track) {
-    if (!("mediaSession" in navigator)) return;
     const pl = getPlayingPlaylist() || getActivePlaylist();
-    if (track) {
-      try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: track.title || "WenAmp",
-          artist: track.artist || "WenAmp",
-          album: pl.name || "WenAmp",
-        });
-      } catch (_) {}
-    }
-    navigator.mediaSession.playbackState = !el.audio.src
-      ? "none"
+    const playbackStatus = !el.audio.src
+      ? "stopped"
       : el.audio.paused
         ? "paused"
         : "playing";
+
+    if (invoke) {
+      const dur =
+        Number.isFinite(el.audio.duration) && el.audio.duration > 0
+          ? el.audio.duration
+          : track && Number.isFinite(track.duration) && track.duration > 0
+            ? track.duration
+            : null;
+      const pos =
+        el.audio.src && Number.isFinite(el.audio.currentTime) && el.audio.currentTime >= 0
+          ? el.audio.currentTime
+          : 0;
+      invoke("update_os_media_state", {
+        payload: {
+          status: playbackStatus,
+          title: track ? track.title || "WenVox" : null,
+          artist: track ? track.artist || "WenVox" : null,
+          album: pl ? pl.name || "WenVox" : "WenVox",
+          duration: dur,
+          position: pos,
+          volume: state.muted ? 0 : state.volume,
+        },
+      }).catch(() => {});
+      return;
+    }
+
+    if (!("mediaSession" in navigator)) return;
+    if (track) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: track.title || "WenVox",
+          artist: track.artist || "WenVox",
+          album: pl.name || "WenVox",
+        });
+      } catch (_) {}
+    }
+    navigator.mediaSession.playbackState =
+      playbackStatus === "stopped" ? "none" : playbackStatus;
+  }
+
+  function handleOsMediaControlAction(payload) {
+    if (!payload || typeof payload.action !== "string") return;
+    switch (payload.action) {
+      case "play":
+        if (!el.audio.src || el.audio.paused) el.btnPlay.click();
+        break;
+      case "pause":
+        if (el.audio.src && !el.audio.paused) el.btnPause.click();
+        break;
+      case "toggle":
+        if (!el.audio.src || el.audio.paused) el.btnPlay.click();
+        else el.btnPause.click();
+        break;
+      case "next":
+        el.btnNext.click();
+        break;
+      case "previous":
+        el.btnPrev.click();
+        break;
+      case "stop":
+        stopPlayback();
+        break;
+      case "seek_by":
+        if (
+          el.audio.src &&
+          Number.isFinite(el.audio.duration) &&
+          el.audio.duration > 0 &&
+          Number.isFinite(payload.value)
+        ) {
+          el.audio.currentTime = Math.max(
+            0,
+            Math.min(el.audio.duration, el.audio.currentTime + payload.value)
+          );
+          updateTimeDisplay(el.audio.currentTime);
+          const pl = getPlayingPlaylist();
+          updateMediaSession(pl ? pl.tracks[state.currentTrackIndex] : null);
+        }
+        break;
+      case "set_position":
+        if (
+          el.audio.src &&
+          Number.isFinite(el.audio.duration) &&
+          el.audio.duration > 0 &&
+          Number.isFinite(payload.value)
+        ) {
+          el.audio.currentTime = Math.max(0, Math.min(el.audio.duration, payload.value));
+          updateTimeDisplay(el.audio.currentTime);
+          const pl = getPlayingPlaylist();
+          updateMediaSession(pl ? pl.tracks[state.currentTrackIndex] : null);
+        }
+        break;
+      case "set_volume":
+        if (Number.isFinite(payload.value)) {
+          const v = Math.max(0, Math.min(1, payload.value));
+          state.volume = v;
+          state.muted = v <= 0.001;
+          el.volSlider.value = String(Math.round(v * 100));
+          el.audio.volume = state.muted ? 0 : state.volume;
+          scheduleSave();
+          const pl = getPlayingPlaylist();
+          updateMediaSession(pl ? pl.tracks[state.currentTrackIndex] : null);
+        }
+        break;
+      default:
+        break;
+    }
   }
 
   function initMediaSessionHandlers() {
+    const tauriListen = window.__TAURI__?.event?.listen;
+    if (invoke && typeof tauriListen === "function") {
+      tauriListen("wenvox:media-control", (ev) => {
+        handleOsMediaControlAction(ev?.payload);
+      }).catch(() => {});
+      return;
+    }
+
     if (!("mediaSession" in navigator)) return;
     const safeHandler = (action, fn) => {
       try {
@@ -1232,6 +1363,8 @@
           last_track_id: state.lastTrackId,
           mini_pos: state.miniWindowPos,
           search_history: state.searchHistory,
+          discover_strict: Boolean(state.discoverStrict),
+          discover_tags: state.discoverTags.slice(0, 8),
           playlists: state.playlists.map((p) => ({
             id: p.id,
             name: p.name,
@@ -1616,6 +1749,26 @@
     });
   }
 
+  function scrollActiveTrackIntoView({ smooth = true, preferTail = false } = {}) {
+    if (!el.trackList || state.dragActive || state.filterQuery.trim()) return;
+    const pl = getActivePlaylist();
+    if (!pl || pl.id !== state.playingPlaylistId || state.currentTrackIndex < 0) return;
+
+    const behavior = smooth ? "smooth" : "auto";
+    const isNearTail = state.currentTrackIndex >= Math.max(0, pl.tracks.length - 4);
+    if (pl.isDiscover && (preferTail || isNearTail)) {
+      el.trackList.scrollTo({ top: el.trackList.scrollHeight, behavior });
+      return;
+    }
+
+    const row = el.trackList.querySelector(
+      `.track-item[data-index="${state.currentTrackIndex}"]`
+    );
+    if (!row) return;
+    const block = state.shuffle && !pl.isDiscover ? "center" : "nearest";
+    row.scrollIntoView({ behavior, block });
+  }
+
   function switchPlaylist(playlistId) {
     closePlaylistPicker();
     closeTrackPlPopover();
@@ -1632,6 +1785,7 @@
     el.filterInput.value = "";
     renderPlaylistTabs();
     renderTrackList();
+    scrollActiveTrackIntoView({ smooth: false });
     updateModeButtons();
     scheduleSave();
   }
@@ -1812,6 +1966,12 @@
     if (el.btnDelPl) {
       el.btnDelPl.classList.toggle("is-disabled", !isViewingDiscover && normals.length <= 1);
     }
+    if (el.btnClearPl) {
+      el.btnClearPl.disabled = isViewingDiscover;
+      el.btnClearPl.setAttribute("aria-disabled", String(isViewingDiscover));
+    }
+
+    renderDiscoverBar();
 
     if (state.plPickerOpen) {
       renderPlaylistPickerMenu();
@@ -2405,9 +2565,10 @@
       return cached.prepared;
     }
     const existing = state.inFlightPrepares.get(key);
-    if (existing) {
-      return existing;
+    if (existing && now - existing.startedAt < 25 * 1000) {
+      return existing.promise;
     }
+    const entry = { startedAt: now, promise: null };
     const promise = invoke("prepare_track", { track, allowRetry })
       .then((prepared) => {
         if (state.streamCache.size >= 48) {
@@ -2418,9 +2579,12 @@
         return prepared;
       })
       .finally(() => {
-        state.inFlightPrepares.delete(key);
+        if (state.inFlightPrepares.get(key) === entry) {
+          state.inFlightPrepares.delete(key);
+        }
       });
-    state.inFlightPrepares.set(key, promise);
+    entry.promise = promise;
+    state.inFlightPrepares.set(key, entry);
     return promise;
   }
 
@@ -2514,6 +2678,33 @@
 
     if (!fromAutoAdvance) {
       state.autoSkipChain = 0;
+      // Record negative reinforcement when user manually skips a Discover track within the first 20s
+      const prevPlayingPl = getPlayingPlaylist();
+      if (
+        prevPlayingPl &&
+        prevPlayingPl.isDiscover &&
+        state.currentTrackIndex > 0 &&
+        (prevPlayingPl.id !== pl.id || state.currentTrackIndex !== index) &&
+        el.audio.src &&
+        Number.isFinite(el.audio.currentTime) &&
+        el.audio.currentTime > 1.5 &&
+        el.audio.currentTime < 20
+      ) {
+        const skippedTrack = prevPlayingPl.tracks[state.currentTrackIndex];
+        if (skippedTrack) {
+          const skippedVid = extractYoutubeVideoId(skippedTrack.target);
+          if (!skippedVid || !state.discoverLikedTrackIds.includes(skippedVid)) {
+            const sig = `${skippedTrack.artist || ""}||${skippedTrack.title || ""}`;
+            if (sig !== "||" && !state.discoverSkippedArtists.includes(sig)) {
+              state.discoverSkippedArtists.push(sig);
+              if (state.discoverSkippedArtists.length > 10) {
+                state.discoverSkippedArtists.shift();
+              }
+              state.discoverPool = [];
+            }
+          }
+        }
+      }
     }
 
     const mySeq = ++state.playSeq;
@@ -2566,6 +2757,7 @@
       el.specKbps.textContent = track.bitrate ? String(track.bitrate) : "--";
       renderPlaylistTabs();
       renderTrackList();
+      scrollActiveTrackIntoView({ smooth: true });
       updateTimeDisplay(0);
       syncLoadingIndicators();
 
@@ -2925,7 +3117,7 @@
       }
       const pl = getPlayingPlaylist();
       const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
-      updateMarquee(formatLcdTitle(active), active ? active.title : "WenAmp");
+      updateMarquee(formatLcdTitle(active), active ? active.title : "WenVox");
       updateTimeDisplay();
       syncMiniPlayButton();
       wakeVisualizer();
@@ -2948,7 +3140,7 @@
       if (state.isShaded) fitCompactWindowHeight();
       const pl = getPlayingPlaylist();
       const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
-      updateMarquee(formatLcdTitle(active), active ? active.title : "WenAmp");
+      updateMarquee(formatLcdTitle(active), active ? active.title : "WenVox");
       wakeVisualizer();
     }
   }
@@ -3500,11 +3692,32 @@
   el.audio.addEventListener("loadedmetadata", () => {
     const pl = getPlayingPlaylist();
     const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
+    if (Number.isFinite(el.audio.duration) && el.audio.duration > 0) {
+      const metaDur =
+        active && Number.isFinite(active.duration) && active.duration > 0
+          ? active.duration.toFixed(1)
+          : "-";
+      logPerf(
+        "ui.audio_meta",
+        `audio_dur=${el.audio.duration.toFixed(2)} meta_dur=${metaDur}`
+      );
+    }
     if (active && Number.isFinite(el.audio.duration) && el.audio.duration > 0 && !active.duration) {
       active.duration = el.audio.duration;
       renderTrackList();
     } else {
       updateTimeDisplay();
+    }
+    if (active) {
+      updateMediaSession(active);
+    }
+  });
+
+  el.audio.addEventListener("seeked", () => {
+    const pl = getPlayingPlaylist();
+    const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
+    if (active) {
+      updateMediaSession(active);
     }
   });
 
@@ -3773,11 +3986,12 @@
     el.searchPanel.setAttribute("aria-hidden", "false");
   }
 
-  function isTrackInActivePlaylist(item) {
+  function isTrackInSavedPlaylists(item) {
     if (!item || !item.target) return false;
-    const pl = getActivePlaylist();
     const key = canonicalTrackKey(item.source || "remote", item.target);
-    return pl.tracks.some((tr) => canonicalTrackKey(tr.source, tr.target) === key);
+    return getNormalPlaylists().some((pl) =>
+      pl.tracks.some((tr) => canonicalTrackKey(tr.source, tr.target) === key)
+    );
   }
 
   function syncSearchPanelButtons() {
@@ -3786,7 +4000,7 @@
     buttons.forEach((btn, idx) => {
       const item = state.searchResults[idx];
       if (!item) return;
-      const added = isTrackInActivePlaylist(item);
+      const added = isTrackInSavedPlaylists(item);
       btn.classList.toggle("is-added", added);
       btn.textContent = added ? "\u2713" : "+";
       btn.title = added ? t("search.added") : t("search.add");
@@ -3796,7 +4010,8 @@
 
   async function addSearchResultToPlaylist(item, { playNow = false } = {}) {
     if (!item || !item.target) return;
-    const pl = getActivePlaylist();
+    const pl = getShownNormalPlaylist();
+    if (!pl) return;
     const source = item.source || "remote";
     const incomingKey = canonicalTrackKey(source, item.target);
     const existingIdx = pl.tracks.findIndex(
@@ -3805,6 +4020,9 @@
     if (existingIdx >= 0) {
       if (playNow) {
         closeSearchPanel();
+        if (state.activePlaylistId !== pl.id) {
+          switchPlaylist(pl.id);
+        }
         playTrackAt(existingIdx, pl.id);
         return;
       }
@@ -3833,11 +4051,15 @@
     pl.tracks.push(track);
     touchPlaylistAdded(pl);
     insertIntoShufflePending(pl, startIdx, 1);
+    renderPlaylistTabs();
     renderTrackList();
     scheduleSave();
     syncSearchPanelButtons();
     if (playNow) {
       minimizeSearchPanel();
+      if (state.activePlaylistId !== pl.id) {
+        switchPlaylist(pl.id);
+      }
       playTrackAt(startIdx, pl.id);
       return;
     }
@@ -3917,7 +4139,7 @@
         durEl.textContent = "--:--";
       }
 
-      const added = isTrackInActivePlaylist(item);
+      const added = isTrackInSavedPlaylists(item);
       const addBtn = document.createElement("button");
       addBtn.type = "button";
       addBtn.className = "search-add-btn" + (added ? " is-added" : "");
@@ -4001,7 +4223,7 @@
     });
   }
 
-  window.WenAmpSearch = {
+  window.WenVoxSearch = {
     setProvider: setSearchProvider,
     renderResults: renderSearchResults,
     close: closeSearchPanel,
@@ -4114,7 +4336,7 @@
     });
   }
 
-  // Allow dropping a browser URL anywhere on WenAmp
+  // Allow dropping a browser URL anywhere on WenVox
   el.app.addEventListener("dragover", (ev) => {
     if (state.dragFromIndex !== -1) return; // Internal track reorder
     if (ev.dataTransfer && Array.from(ev.dataTransfer.types).includes("text/plain")) {
@@ -4193,7 +4415,7 @@
         }
         const buf = await file.arrayBuffer();
         const track = await invoke("import_local_audio", new Uint8Array(buf), {
-          headers: { "x-wenamp-filename": encodeURIComponent(file.name) },
+          headers: { "x-wenvox-filename": encodeURIComponent(file.name) },
         });
         const key = canonicalTrackKey(track.source, track.target);
         if (!existing.has(key)) {
@@ -4271,6 +4493,15 @@
     if (isTargetDiscover) {
       state.discoverPool = [];
       state.discoverFeeding = false;
+      state.discoverTags = [];
+      state.discoverManualTags = new Set();
+      state.discoverDismissedTags = new Set();
+      state.discoverTagsLoading = false;
+      state.discoverTagSeq++;
+      state.discoverSessionSeq++;
+      state.discoverPeerCursor = 0;
+      state.discoverLikedTrackIds = [];
+      state.discoverSkippedArtists = [];
     }
     state.playlists = state.playlists.filter((p) => p.id !== targetId);
 
@@ -4358,8 +4589,456 @@
       message: t("discover.replace_msg", { count: countText }),
       okLabel: t("discover.replace_ok"),
       cancelLabel: t("confirm.cancel"),
-      danger: true,
+      danger: false,
+      variant: "discover",
     });
+  }
+
+  function syncDiscoverModeButtons() {
+    const strict = Boolean(state.discoverStrict);
+    if (el.discoverModeStrict) {
+      el.discoverModeStrict.classList.toggle("is-active", strict);
+      el.discoverModeStrict.setAttribute("aria-pressed", String(strict));
+    }
+    if (el.discoverModeFree) {
+      el.discoverModeFree.classList.toggle("is-active", !strict);
+      el.discoverModeFree.setAttribute("aria-pressed", String(!strict));
+    }
+    if (el.discoverModalStrict) {
+      el.discoverModalStrict.classList.toggle("is-active", strict);
+      el.discoverModalStrict.setAttribute("aria-pressed", String(strict));
+    }
+    if (el.discoverModalFree) {
+      el.discoverModalFree.classList.toggle("is-active", !strict);
+      el.discoverModalFree.setAttribute("aria-pressed", String(!strict));
+    }
+    if (el.discoverModalModeDesc) {
+      el.discoverModalModeDesc.textContent = strict
+        ? t("discover.mode_strict_desc")
+        : t("discover.mode_free_desc");
+    }
+    if (el.discoverTagsWrap) {
+      el.discoverTagsWrap.classList.toggle("is-free", !strict);
+    }
+  }
+
+  function closeDiscoverTagsPopover() {
+    state.discoverTagsPopoverOpen = false;
+    if (el.discoverTagsPopover) {
+      el.discoverTagsPopover.classList.add("hidden");
+      el.discoverTagsPopover.setAttribute("aria-hidden", "true");
+    }
+    if (el.discoverTagsBackdrop) {
+      el.discoverTagsBackdrop.classList.add("hidden");
+    }
+    if (el.btnDiscoverTagsMore) {
+      el.btnDiscoverTagsMore.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function renderDiscoverTagsPopoverContent() {
+    if (!el.discoverTagsPopover) return;
+    el.discoverTagsPopover.textContent = "";
+    const header = document.createElement("div");
+    header.className = "discover-tags-popover-header";
+    header.textContent = `${t("discover.tags_popover_title")} (${state.discoverTags.length})`;
+    el.discoverTagsPopover.appendChild(header);
+
+    const list = document.createElement("div");
+    list.className = "discover-tags-popover-list";
+    for (const tag of state.discoverTags) {
+      const row = document.createElement("div");
+      row.className = "discover-tags-popover-row";
+      row.role = "option";
+
+      const name = document.createElement("span");
+      name.className = "discover-tags-popover-name";
+      name.textContent = tag;
+      name.title = tag;
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "discover-tags-popover-del";
+      delBtn.textContent = "×";
+      delBtn.title = t("discover.remove_tag_tip");
+      delBtn.setAttribute("aria-label", `${t("discover.remove_tag_tip")}: ${tag}`);
+      delBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        removeDiscoverTag(tag);
+      });
+
+      row.append(name, delBtn);
+      list.appendChild(row);
+    }
+    el.discoverTagsPopover.appendChild(list);
+  }
+
+  function openDiscoverTagsPopover() {
+    if (!el.discoverTagsPopover || !el.btnDiscoverTagsMore || state.discoverTags.length === 0) return;
+    if (state.discoverTagsPopoverOpen) {
+      closeDiscoverTagsPopover();
+      return;
+    }
+    hideContextMenu();
+    closePlaylistPicker();
+    closeTrackPlPopover();
+    renderDiscoverTagsPopoverContent();
+
+    el.discoverTagsPopover.classList.remove("hidden");
+    el.discoverTagsPopover.setAttribute("aria-hidden", "false");
+    if (el.discoverTagsBackdrop) {
+      el.discoverTagsBackdrop.classList.remove("hidden");
+    }
+    el.btnDiscoverTagsMore.setAttribute("aria-expanded", "true");
+    state.discoverTagsPopoverOpen = true;
+
+    const btnRect = el.btnDiscoverTagsMore.getBoundingClientRect();
+    const popRect = el.discoverTagsPopover.getBoundingClientRect();
+    const margin = 8;
+    let left = btnRect.left;
+    if (left + popRect.width > window.innerWidth - margin) {
+      left = Math.max(margin, window.innerWidth - popRect.width - margin);
+    }
+    if (left < margin) left = margin;
+    let top = btnRect.bottom + 4;
+    if (top + popRect.height > window.innerHeight - margin) {
+      top = Math.max(margin, btnRect.top - popRect.height - 4);
+    }
+    el.discoverTagsPopover.style.left = `${Math.round(left)}px`;
+    el.discoverTagsPopover.style.top = `${Math.round(top)}px`;
+  }
+
+  function layoutDiscoverTagChips() {
+    if (!el.discoverTagsWrap || !el.discoverTagsList || !el.btnDiscoverTagsMore) return;
+    const chips = Array.from(el.discoverTagsList.querySelectorAll(".discover-tag-chip"));
+    if (chips.length === 0) {
+      el.btnDiscoverTagsMore.classList.add("hidden");
+      closeDiscoverTagsPopover();
+      return;
+    }
+
+    // Reset all chips visible to measure their real widths cleanly
+    for (const ch of chips) ch.classList.remove("is-overflow");
+    el.btnDiscoverTagsMore.classList.add("hidden");
+
+    const wrapWidth = el.discoverTagsWrap.clientWidth;
+    if (wrapWidth <= 0) return;
+
+    const gap = 4;
+    const widths = chips.map((ch) => Math.ceil(ch.getBoundingClientRect().width));
+    const totalAll = widths.reduce((sum, w, i) => sum + w + (i > 0 ? gap : 0), 0);
+
+    if (totalAll <= wrapWidth) {
+      el.btnDiscoverTagsMore.classList.add("hidden");
+      if (state.discoverTagsPopoverOpen) closeDiscoverTagsPopover();
+      return;
+    }
+
+    // Measure the "+N ▾" trigger pill so we reserve its exact width without any clipping
+    el.btnDiscoverTagsMore.textContent = `+${chips.length} ▾`;
+    el.btnDiscoverTagsMore.title = t("discover.tags_more_tip");
+    el.btnDiscoverTagsMore.classList.remove("hidden");
+    const moreWidth = Math.ceil(el.btnDiscoverTagsMore.getBoundingClientRect().width) || 38;
+    const budget = Math.max(0, wrapWidth - moreWidth - gap);
+
+    let used = 0;
+    let visibleCount = 0;
+    for (let i = 0; i < chips.length; i++) {
+      const needed = widths[i] + (visibleCount > 0 ? gap : 0);
+      if (used + needed <= budget) {
+        used += needed;
+        visibleCount++;
+      } else {
+        chips[i].classList.add("is-overflow");
+      }
+    }
+
+    const hiddenCount = chips.length - visibleCount;
+    if (hiddenCount > 0) {
+      el.btnDiscoverTagsMore.textContent = `+${hiddenCount} ▾`;
+      el.btnDiscoverTagsMore.classList.remove("hidden");
+    } else {
+      el.btnDiscoverTagsMore.classList.add("hidden");
+      if (state.discoverTagsPopoverOpen) closeDiscoverTagsPopover();
+    }
+  }
+
+  function renderDiscoverBar() {
+    if (!el.discoverBar) return;
+    const activePl = getActivePlaylist();
+    const show = Boolean(activePl && activePl.isDiscover);
+    el.discoverBar.classList.toggle("hidden", !show);
+    el.discoverBar.setAttribute("aria-hidden", String(!show));
+    if (!show && state.discoverTagsPopoverOpen) {
+      closeDiscoverTagsPopover();
+    }
+    syncDiscoverModeButtons();
+    if (!show || !el.discoverTagsList) return;
+
+    el.discoverTagsList.textContent = "";
+    if (state.discoverTagsLoading && state.discoverTags.length === 0) {
+      const hint = document.createElement("span");
+      hint.className = "discover-tag-hint";
+      hint.textContent = t("discover.tags_loading");
+      el.discoverTagsList.appendChild(hint);
+    } else if (state.discoverTags.length > 0) {
+      for (const tag of state.discoverTags) {
+        const chip = document.createElement("span");
+        chip.className = "discover-tag-chip";
+
+        const txt = document.createElement("span");
+        txt.className = "discover-tag-chip-text";
+        txt.textContent = tag;
+        txt.title = tag;
+
+        const rmBtn = document.createElement("button");
+        rmBtn.type = "button";
+        rmBtn.className = "discover-tag-chip-x";
+        rmBtn.textContent = "×";
+        rmBtn.title = t("discover.remove_tag_tip");
+        rmBtn.setAttribute("aria-label", `${t("discover.remove_tag_tip")}: ${tag}`);
+        rmBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          removeDiscoverTag(tag);
+        });
+
+        chip.append(txt, rmBtn);
+        el.discoverTagsList.appendChild(chip);
+      }
+    } else if (!state.discoverStrict) {
+      const note = document.createElement("span");
+      note.className = "discover-tag-hint";
+      note.textContent = t("discover.tags_free_note");
+      el.discoverTagsList.appendChild(note);
+    } else {
+      const note = document.createElement("span");
+      note.className = "discover-tag-hint";
+      note.textContent = t("discover.tags_empty_note");
+      el.discoverTagsList.appendChild(note);
+    }
+
+    if (el.btnDiscoverAddTag) {
+      el.btnDiscoverAddTag.classList.toggle("hidden", state.discoverTags.length >= 8);
+    }
+
+    layoutDiscoverTagChips();
+    requestAnimationFrame(layoutDiscoverTagChips);
+    if (state.discoverTagsPopoverOpen) {
+      if (state.discoverTags.length === 0) {
+        closeDiscoverTagsPopover();
+      } else {
+        renderDiscoverTagsPopoverContent();
+      }
+    }
+  }
+
+  function setDiscoverStrictMode(strict) {
+    const next = Boolean(strict);
+    if (state.discoverStrict === next) {
+      syncDiscoverModeButtons();
+      return;
+    }
+    state.discoverStrict = next;
+    state.discoverPool = [];
+    renderDiscoverBar();
+    scheduleSave();
+
+    if (next && state.discoverTags.length === 0 && !state.discoverTagsLoading) {
+      const discPl = state.playlists.find((p) => p.isDiscover || p.id === DISCOVER_PLAYLIST_ID);
+      if (discPl && discPl.tracks[0]) {
+        loadDiscoverTagsForSeed(discPl.tracks[0]);
+      }
+    }
+  }
+
+  let discoverTagsSwapTimer = null;
+
+  function cancelDiscoverTagsSwap() {
+    if (discoverTagsSwapTimer) {
+      clearTimeout(discoverTagsSwapTimer);
+      discoverTagsSwapTimer = null;
+    }
+    if (el.discoverTagsWrap) {
+      el.discoverTagsWrap.classList.remove("is-swapping");
+    }
+  }
+
+  function addDiscoverTag(raw) {
+    const clean = String(raw || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .slice(0, 24);
+    if (clean.length < 2) return;
+    if (state.discoverTags.length >= 8) return;
+    if (state.discoverTags.includes(clean)) return;
+    cancelDiscoverTagsSwap();
+    state.discoverManualTags.add(clean);
+    state.discoverDismissedTags.delete(clean);
+    state.discoverTags.push(clean);
+    state.discoverPool = [];
+    renderDiscoverBar();
+    scheduleSave();
+  }
+
+  function removeDiscoverTag(tag) {
+    const before = state.discoverTags.length;
+    state.discoverTags = state.discoverTags.filter((item) => item !== tag);
+    if (state.discoverTags.length !== before) {
+      cancelDiscoverTagsSwap();
+      state.discoverManualTags.delete(tag);
+      state.discoverDismissedTags.add(tag);
+      state.discoverPool = [];
+      renderDiscoverBar();
+      scheduleSave();
+    }
+  }
+
+  function applyAutoDiscoverTags(incomingTags, replaceAuto, smoothSwap = false) {
+    const cleanIncoming = [];
+    for (const tg of incomingTags || []) {
+      const clean = String(tg || "").trim().toLowerCase();
+      if (
+        clean.length >= 2 &&
+        !state.discoverDismissedTags.has(clean) &&
+        !cleanIncoming.includes(clean)
+      ) {
+        cleanIncoming.push(clean);
+      }
+    }
+    if (cleanIncoming.length === 0) return false;
+
+    const hadVisibleTags = state.discoverTags.length > 0;
+    const base = replaceAuto
+      ? state.discoverTags.filter((tg) => state.discoverManualTags.has(tg))
+      : [...state.discoverTags];
+    for (const tg of cleanIncoming) {
+      if (!base.includes(tg) && base.length < 6) {
+        base.push(tg);
+      }
+    }
+    const changed =
+      base.length !== state.discoverTags.length ||
+      base.some((tg, idx) => state.discoverTags[idx] !== tg);
+    if (!changed) return false;
+
+    state.discoverTags = base;
+    // Refresh remaining queued pool on next top-up without wiping it mid-flight
+    if (state.discoverFeeding) {
+      state.discoverPoolStale = true;
+    } else {
+      state.discoverPool = [];
+      state.discoverPoolStale = false;
+    }
+    scheduleSave();
+
+    if (smoothSwap && hadVisibleTags && el.discoverTagsWrap) {
+      const swapSeq = state.discoverTagSeq;
+      cancelDiscoverTagsSwap();
+      el.discoverTagsWrap.classList.add("is-swapping");
+      discoverTagsSwapTimer = setTimeout(() => {
+        discoverTagsSwapTimer = null;
+        if (swapSeq !== state.discoverTagSeq) {
+          el.discoverTagsWrap?.classList.remove("is-swapping");
+          return;
+        }
+        renderDiscoverBar();
+        requestAnimationFrame(() => {
+          el.discoverTagsWrap?.classList.remove("is-swapping");
+        });
+      }, 260);
+    } else {
+      cancelDiscoverTagsSwap();
+      renderDiscoverBar();
+    }
+    return true;
+  }
+
+  async function invokeRefineTagsOnce(track, includeQuick) {
+    const res = await invoke("refine_discover_tags", {
+      seedTitle: String(track?.title || ""),
+      seedArtist: String(track?.artist || ""),
+      includeQuick: Boolean(includeQuick),
+    });
+    const tags = Array.isArray(res) ? res : Array.isArray(res?.tags) ? res.tags : [];
+    const rateLimited = Boolean(res && res.rate_limited);
+    return { tags, rateLimited };
+  }
+
+  async function refineDiscoverTagsInBackground(seedTrack, mySeq) {
+    if (!invoke || !seedTrack) return;
+    try {
+      // 1. Deep refinement for track #1 (seed, skipping quick since Phase 1 already tried it)
+      const first = await invokeRefineTagsOnce(seedTrack, false);
+      if (mySeq !== state.discoverTagSeq || first.rateLimited) return;
+      if (first.tags.length > 0) {
+        applyAutoDiscoverTags(first.tags, first.tags.length >= 2, true);
+        return;
+      }
+
+      // 2. If track #1 still missed, probe Discover tracks #2 and #3 sequentially (up to 3 attempts each)
+      for (let wait = 0; wait < 10; wait++) {
+        if (mySeq !== state.discoverTagSeq) return;
+        const discPl = state.playlists.find(
+          (p) => p.isDiscover || p.id === DISCOVER_PLAYLIST_ID
+        );
+        if ((discPl?.tracks?.length || 0) >= 3 || !state.discoverFeeding) break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      if (mySeq !== state.discoverTagSeq) return;
+
+      const discPl = state.playlists.find(
+        (p) => p.isDiscover || p.id === DISCOVER_PLAYLIST_ID
+      );
+      const followUps = (discPl?.tracks || []).slice(1, 3);
+      for (const probeTrack of followUps) {
+        if (mySeq !== state.discoverTagSeq) return;
+        const attempt = await invokeRefineTagsOnce(probeTrack, true);
+        if (mySeq !== state.discoverTagSeq || attempt.rateLimited) return;
+        if (attempt.tags.length > 0) {
+          applyAutoDiscoverTags(attempt.tags, attempt.tags.length >= 2, true);
+          return;
+        }
+      }
+    } catch (_) {
+      // Silent no-op: Phase 2 YouTube tags remain active untouched
+    }
+  }
+
+  async function loadDiscoverTagsForSeed(seedTrack) {
+    if (!invoke || !seedTrack || !seedTrack.target) return;
+    const seedId = extractYoutubeVideoId(seedTrack.target) || seedTrack.id;
+    if (!seedId) return;
+    const mySeq = ++state.discoverTagSeq;
+    state.discoverTagsLoading = true;
+    renderDiscoverBar();
+    let shouldRefine = false;
+    try {
+      const res = await invoke("extract_discover_tags", {
+        seedVideoId: seedId,
+        seedTitle: String(seedTrack.title || ""),
+        seedArtist: String(seedTrack.artist || ""),
+      });
+      if (mySeq !== state.discoverTagSeq) return;
+      const tags = Array.isArray(res) ? res : Array.isArray(res?.tags) ? res.tags : [];
+      const source = typeof res?.source === "string" ? res.source : "youtube";
+      const rateLimited = Boolean(res && res.rate_limited);
+      if (tags.length > 0) {
+        applyAutoDiscoverTags(tags, false);
+      }
+      shouldRefine = source !== "musicbrainz" && !rateLimited;
+    } catch (_) {
+      // Non-fatal: Discover continues cleanly even without tags
+    } finally {
+      if (mySeq === state.discoverTagSeq) {
+        state.discoverTagsLoading = false;
+        renderDiscoverBar();
+      }
+    }
+    if (shouldRefine && mySeq === state.discoverTagSeq) {
+      // Phase 3: fire-and-forget silent MusicBrainz refinement while initial tracks play
+      refineDiscoverTagsInBackground(seedTrack, mySeq);
+    }
   }
 
   function openDiscoverModal() {
@@ -4371,6 +5050,7 @@
     el.discoverInput.placeholder = t("discover.ph");
     el.discoverHint.textContent = t("discover.hint");
     el.discoverCancel.textContent = t("confirm.cancel");
+    syncDiscoverModeButtons();
     el.discoverInput.value = "";
     el.discoverResults.textContent = "";
     el.discoverResults.classList.add("hidden");
@@ -4453,97 +5133,290 @@
     }
   }
 
-  function canonicalDiscoverTitleKey(rawTitle) {
+  function composeDiscoverDedupLabel(title, artist) {
+    const t = String(title || "").trim();
+    const low = t.toLowerCase();
+    const hasSep =
+      low.includes(" - ") || low.includes(" — ") || low.includes(" – ") || low.includes(" by ");
+    const cleanArtist = String(artist || "")
+      .trim()
+      .replace(/\s*-\s*(topic|tema)$/i, "")
+      .trim();
+    if (
+      !hasSep &&
+      cleanArtist &&
+      cleanArtist.toLowerCase() !== "youtube" &&
+      !low.includes(cleanArtist.toLowerCase())
+    ) {
+      return `${cleanArtist} - ${t}`;
+    }
+    return t;
+  }
+
+  function canonicalDiscoverTokenSet(rawTitle, rawArtist = "") {
+    const label = composeDiscoverDedupLabel(rawTitle, rawArtist);
     const noise = new Set([
       "official", "oficial", "mv", "music", "video", "videoclip", "visualizer", "visualiser",
-      "debut", "audio", "lyric", "lyrics", "letra", "letras", "choreography", "performance",
-      "dance", "practice", "ver", "version", "versión", "hd", "hq", "4k", "live", "teaser",
-      "clip", "short", "full", "sub", "subs", "espanol", "español", "spanish", "english",
-      "feat", "ft", "featuring", "prod", "remastered", "remaster", "the", "a", "an", "el",
-      "la", "los", "las", "de", "del", "of", "by", "x", "y", "and",
+      "debut", "audio", "lyric", "lyrics", "letra", "letras", "lirik", "terjemahan", "paroles",
+      "testo", "testi", "songtext", "traduccion", "traducción", "traducao", "tradução",
+      "legendado", "acoustic", "acustico", "acústico", "unplugged", "session", "sessions",
+      "choreography", "performance", "dance", "practice", "ver", "version", "versión", "hd",
+      "hq", "4k", "live", "teaser", "clip", "short", "full", "sub", "subs", "espanol", "español",
+      "spanish", "english", "feat", "ft", "featuring", "prod", "remastered", "remaster", "the",
+      "a", "an", "el", "la", "los", "las", "de", "del", "of", "by", "x", "y", "and",
     ]);
-    const tokens = String(rawTitle || "")
+    const tokens = label
       .toLowerCase()
       .match(/[a-z0-9\u00c0-\u024f]+%?/g) || [];
-    const kept = [];
+    const set = new Set();
     for (const tok of tokens) {
       const bare = tok.replace(/%+$/, "");
       if (!bare) continue;
       const hasDigit = /\d/.test(bare);
       if (!hasDigit && bare.length < 2) continue;
       if (noise.has(bare)) continue;
-      kept.push(tok);
+      set.add(tok);
     }
-    return [...new Set(kept)].sort().join(" ");
+    return set;
   }
 
-  function appendFromDiscoverPool(pl, wantedCount) {
+  function areDuplicateDiscoverTokenSets(setA, setB) {
+    if (!setA || !setB || setA.size === 0 || setB.size === 0) return false;
+    let inter = 0;
+    for (const tok of setA) {
+      if (setB.has(tok)) inter++;
+    }
+    if (inter === setA.size && inter === setB.size) return true;
+    const minLen = Math.min(setA.size, setB.size);
+    return minLen >= 3 && inter === minLen;
+  }
+
+  function getDiscoverMixSeedId(track) {
+    if (!track) return null;
+    const vid = extractYoutubeVideoId(track.target) || track.id || null;
+    if (!vid) return null;
+    return state.discoverMixSeeds.get(vid) || vid;
+  }
+
+  async function resolveCleanDiscoverCandidate(candidate) {
+    if (!invoke || !candidate || !candidate.target) {
+      return { item: candidate, didLookup: false, mixSeedId: null, rejectedKaraoke: false };
+    }
+    if (candidate.is_official_audio) {
+      return { item: candidate, didLookup: false, mixSeedId: null, rejectedKaraoke: false };
+    }
+    const origVid = extractYoutubeVideoId(candidate.target) || candidate.id;
+    if (!origVid) {
+      return { item: candidate, didLookup: false, mixSeedId: null, rejectedKaraoke: false };
+    }
+    try {
+      const res = await invoke("resolve_clean_audio_track", {
+        videoId: origVid,
+        title: String(candidate.title || ""),
+        artist: String(candidate.artist || ""),
+        duration: Number.isFinite(candidate.duration) ? candidate.duration : null,
+        isOfficialAudio: false,
+      });
+      if (res && res.rejected_karaoke) {
+        return { item: null, didLookup: true, mixSeedId: null, rejectedKaraoke: true };
+      }
+      if (res && res.upgraded && res.item && res.item.target) {
+        return {
+          item: res.item,
+          didLookup: true,
+          mixSeedId: res.keep_original_mix_seed ? origVid : null,
+          rejectedKaraoke: false,
+        };
+      }
+      return { item: candidate, didLookup: true, mixSeedId: null, rejectedKaraoke: false };
+    } catch (_) {
+      return { item: candidate, didLookup: true, mixSeedId: null, rejectedKaraoke: false };
+    }
+  }
+
+  async function appendFromDiscoverPool(pl, wantedCount, sessionSeq) {
     if (!pl || wantedCount <= 0 || state.discoverPool.length === 0) return 0;
+    const plId = pl.id;
     const existingKeys = new Set(pl.tracks.map((tr) => canonicalTrackKey(tr.source, tr.target)));
-    const existingTitleKeys = new Set(
-      pl.tracks.map((tr) => canonicalDiscoverTitleKey(tr.title)).filter(Boolean)
-    );
-    const startIdx = pl.tracks.length;
+    const existingTokenSets = pl.tracks
+      .map((tr) => canonicalDiscoverTokenSet(tr.title, tr.artist))
+      .filter((s) => s.size > 0);
     let added = 0;
+    let prevDidLookup = false;
 
     while (added < wantedCount && state.discoverPool.length > 0) {
+      if (sessionSeq !== state.discoverSessionSeq) break;
       const next = state.discoverPool.shift();
       if (!next || !next.target) continue;
-      const key = canonicalTrackKey(next.source || "remote", next.target);
-      const tKey = canonicalDiscoverTitleKey(next.title);
-      if (existingKeys.has(key) || (tKey && existingTitleKeys.has(tKey))) continue;
-      existingKeys.add(key);
-      if (tKey) existingTitleKeys.add(tKey);
-      pl.tracks.push({
-        id: next.id || `disc-${Date.now()}-${added}`,
-        title: String(next.title || t("pl.imported_track")),
-        artist: String(next.artist || t("pl.unknown_artist")),
-        duration: Number.isFinite(next.duration) && next.duration > 0 ? next.duration : null,
+      const origKey = canonicalTrackKey(next.source || "remote", next.target);
+      const tSet = canonicalDiscoverTokenSet(next.title, next.artist);
+      if (
+        existingKeys.has(origKey) ||
+        (tSet.size > 0 && existingTokenSets.some((ex) => areDuplicateDiscoverTokenSets(tSet, ex)))
+      ) {
+        continue;
+      }
+
+      // Gentle pacing between consecutive clean-audio lookups so YouTube never sees bursts
+      if (prevDidLookup && !next.is_official_audio) {
+        await new Promise((r) => setTimeout(r, 250));
+        if (sessionSeq !== state.discoverSessionSeq) break;
+      }
+
+      const resolved = await resolveCleanDiscoverCandidate(next);
+      prevDidLookup = resolved.didLookup;
+
+      if (resolved.rejectedKaraoke) {
+        existingKeys.add(origKey);
+        continue;
+      }
+
+      if (sessionSeq !== state.discoverSessionSeq) break;
+      const livePl = state.playlists.find((p) => p.id === plId && p.isDiscover);
+      if (!livePl) break;
+
+      const finalItem = resolved.item || next;
+      const finalKey = canonicalTrackKey(finalItem.source || "remote", finalItem.target);
+      const chosen = existingKeys.has(finalKey) ? next : finalItem;
+      const chosenKey = canonicalTrackKey(chosen.source || "remote", chosen.target);
+
+      existingKeys.add(origKey);
+      existingKeys.add(chosenKey);
+      if (tSet.size > 0) existingTokenSets.push(tSet);
+      const chosenTSet = canonicalDiscoverTokenSet(chosen.title, chosen.artist);
+      if (chosenTSet.size > 0) existingTokenSets.push(chosenTSet);
+
+      const chosenVid = extractYoutubeVideoId(chosen.target) || chosen.id;
+      if (chosen === finalItem && resolved.mixSeedId && chosenVid && chosenVid !== resolved.mixSeedId) {
+        state.discoverMixSeeds.set(chosenVid, resolved.mixSeedId);
+      }
+
+      const insertIdx = livePl.tracks.length;
+      livePl.tracks.push({
+        id: chosen.id || `disc-${Date.now()}-${added}`,
+        title: String(chosen.title || t("pl.imported_track")),
+        artist: String(chosen.artist || t("pl.unknown_artist")),
+        duration: Number.isFinite(chosen.duration) && chosen.duration > 0 ? chosen.duration : null,
         bitrate: null,
         unavailable: false,
         source: "remote",
-        target: String(next.target),
+        target: String(chosen.target),
       });
       added++;
-    }
 
-    if (added > 0) {
-      insertIntoShufflePending(pl, startIdx, added);
+      insertIntoShufflePending(livePl, insertIdx, 1);
       renderPlaylistTabs();
       renderTrackList();
+      if (
+        livePl.id === state.activePlaylistId &&
+        livePl.id === state.playingPlaylistId &&
+        state.currentTrackIndex >= Math.max(0, insertIdx - 3)
+      ) {
+        scrollActiveTrackIntoView({ smooth: true, preferTail: true });
+      }
       scheduleSave();
-      if (pl.id === state.playingPlaylistId && !el.audio.paused && el.audio.src) {
-        schedulePrefetchNext(state.currentTrackIndex, state.playSeq, pl.id, 300);
+      if (livePl.id === state.playingPlaylistId && !el.audio.paused && el.audio.src) {
+        schedulePrefetchNext(state.currentTrackIndex, state.playSeq, livePl.id, 300);
       }
     }
+
     return added;
   }
 
   async function feedDiscoverTracks(pl, seedTrack, wantedCount = 2) {
     if (!invoke || !pl || !seedTrack || state.discoverFeeding) return;
-    const alreadyAdded = appendFromDiscoverPool(pl, wantedCount);
-    const stillNeeded = wantedCount - alreadyAdded;
-    if (stillNeeded <= 0) return;
-
-    const seedId = extractYoutubeVideoId(seedTrack.target) || seedTrack.id;
-    if (!seedId) return;
-
+    const sessionSeq = state.discoverSessionSeq;
     state.discoverFeeding = true;
     try {
+      const alreadyAdded = await appendFromDiscoverPool(pl, wantedCount, sessionSeq);
+      if (sessionSeq !== state.discoverSessionSeq) return;
+      const stillNeeded = wantedCount - alreadyAdded;
+      if (stillNeeded <= 0) return;
+
+      const seedId = getDiscoverMixSeedId(seedTrack);
+      if (!seedId) return;
+
       const excludeIds = [];
       const excludeTitles = [];
       for (const tr of pl.tracks) {
         const vid = extractYoutubeVideoId(tr.target);
-        if (vid) excludeIds.push(vid);
-        if (tr.title) excludeTitles.push(tr.title);
+        if (vid) {
+          excludeIds.push(vid);
+          const origMix = state.discoverMixSeeds.get(vid);
+          if (origMix && origMix !== vid) excludeIds.push(origMix);
+        }
+        if (tr.title) excludeTitles.push(composeDiscoverDedupLabel(tr.title, tr.artist));
       }
       const recentArtists = pl.tracks
         .slice(-2)
         .map((tr) => `${tr.artist || ""}||${tr.title || ""}`)
         .filter((s) => s !== "||");
+
+      const originalSeed = pl.tracks[0] || seedTrack;
+      const anchorId = getDiscoverMixSeedId(originalSeed);
+      const strict = Boolean(state.discoverStrict);
+      const activeTags = strict ? state.discoverTags.slice(0, 8) : [];
+      const avoidArtists = state.discoverSkippedArtists.slice(-10);
+
+      // In Strict mode, keep original seed (`tracks[0]`) as anchor AND pair it in parallel
+      // with a rotating peer artist already discovered in this session (or a `♪+` saved track).
+      // That prevents exhausting the ~6 non-seed artists inside a single RD<seed> Mix while
+      // staying tightly anchored to the original genre (no random-walk drift!).
+      let effectiveSeedId = seedId;
+      let effectiveSeedDuration = Number.isFinite(seedTrack.duration) ? seedTrack.duration : null;
+      let mutSeedId = effectiveSeedId;
+      let mutSeedDuration = effectiveSeedDuration;
+      if (strict && anchorId) {
+        const likedIds = state.discoverLikedTrackIds
+          .map((id) => state.discoverMixSeeds.get(id) || id)
+          .filter((id) => id && id !== anchorId);
+        const seedArtistLow = String(originalSeed?.artist || "").trim().toLowerCase();
+        const peerCandidates = [];
+        const seenPeerArtists = new Set();
+        // Keep Strict peer rotation anchored to the first ~8 closest peer artists discovered
+        // directly around the seed (plus any `♪+` saved tracks) so long sessions never drift away.
+        for (let i = 1; i < pl.tracks.length && peerCandidates.length < 8; i++) {
+          const tr = pl.tracks[i];
+          const vid = getDiscoverMixSeedId(tr);
+          if (!vid || vid === anchorId) continue;
+          const artLow = String(tr.artist || "").trim().toLowerCase();
+          if (seedArtistLow && artLow && (artLow === seedArtistLow || artLow.includes(seedArtistLow))) {
+            continue;
+          }
+          const sig = `${tr.artist || ""}||${tr.title || ""}`;
+          if (state.discoverSkippedArtists.includes(sig)) continue;
+          const artKey = artLow || vid;
+          if (!seenPeerArtists.has(artKey)) {
+            seenPeerArtists.add(artKey);
+            peerCandidates.push({ id: vid, duration: tr.duration });
+          }
+        }
+
+        if (likedIds.length > 0 && pl.tracks.length >= 4 && state.discoverPeerCursor % 2 === 0) {
+          mutSeedId = likedIds[likedIds.length - 1];
+          state.discoverPeerCursor++;
+        } else if (peerCandidates.length > 0 && pl.tracks.length >= 4) {
+          const picked = peerCandidates[state.discoverPeerCursor % peerCandidates.length];
+          state.discoverPeerCursor++;
+          mutSeedId = picked.id;
+          if (Number.isFinite(picked.duration)) mutSeedDuration = picked.duration;
+        } else {
+          mutSeedId = anchorId;
+          mutSeedDuration = Number.isFinite(originalSeed.duration)
+            ? originalSeed.duration
+            : effectiveSeedDuration;
+        }
+      }
+
       let items = await invoke("discover_related", {
-        seedVideoId: seedId,
-        seedDuration: Number.isFinite(seedTrack.duration) ? seedTrack.duration : null,
+        seedVideoId: mutSeedId,
+        anchorVideoId: strict ? anchorId || null : null,
+        seedDuration: mutSeedDuration,
+        seedTitle: originalSeed ? String(originalSeed.title || "") : null,
+        seedArtist: originalSeed ? String(originalSeed.artist || "") : null,
+        strictMode: strict,
+        tags: activeTags,
+        avoidArtists,
         recentArtists,
         excludeIds,
         excludeTitles,
@@ -4552,12 +5425,17 @@
 
       // Fallback to original session seed if the tail track yielded no fresh related tracks
       if ((!Array.isArray(items) || items.length === 0) && pl.tracks.length > 1) {
-        const firstSeed = pl.tracks[0];
-        const firstId = firstSeed && (extractYoutubeVideoId(firstSeed.target) || firstSeed.id);
-        if (firstId && firstId !== seedId) {
+        const firstId = anchorId;
+        if (firstId && firstId !== mutSeedId) {
           items = await invoke("discover_related", {
             seedVideoId: firstId,
-            seedDuration: Number.isFinite(firstSeed.duration) ? firstSeed.duration : null,
+            anchorVideoId: null,
+            seedDuration: Number.isFinite(originalSeed.duration) ? originalSeed.duration : null,
+            seedTitle: originalSeed ? String(originalSeed.title || "") : null,
+            seedArtist: originalSeed ? String(originalSeed.artist || "") : null,
+            strictMode: strict,
+            tags: activeTags,
+            avoidArtists,
             recentArtists,
             excludeIds,
             excludeTitles,
@@ -4566,13 +5444,15 @@
         }
       }
 
+      if (sessionSeq !== state.discoverSessionSeq) return;
       // Ensure this Discover playlist is still the active Discover instance
       const currentDiscover = state.playlists.find((p) => p.id === pl.id && p.isDiscover);
       if (!currentDiscover) return;
 
       if (Array.isArray(items) && items.length > 0) {
         state.discoverPool.push(...items);
-        const addedNow = appendFromDiscoverPool(currentDiscover, stillNeeded);
+        const addedNow = await appendFromDiscoverPool(currentDiscover, stillNeeded, sessionSeq);
+        if (sessionSeq !== state.discoverSessionSeq) return;
         if (addedNow > 0) {
           setStatus(
             t("status.discover_added", { count: alreadyAdded + addedNow }),
@@ -4585,7 +5465,13 @@
     } catch (_) {
       // Non-fatal: seed track keeps playing cleanly
     } finally {
-      state.discoverFeeding = false;
+      if (sessionSeq === state.discoverSessionSeq) {
+        state.discoverFeeding = false;
+        if (state.discoverPoolStale) {
+          state.discoverPool = [];
+          state.discoverPoolStale = false;
+        }
+      }
     }
   }
 
@@ -4607,7 +5493,19 @@
   function startDiscoverSession(seedTrack) {
     if (!seedTrack || !seedTrack.target) return;
     state.discoverPool = [];
+    state.discoverPoolStale = false;
     state.discoverFeeding = false;
+    state.discoverTags = [];
+    state.discoverManualTags = new Set();
+    state.discoverDismissedTags = new Set();
+    state.discoverTagsLoading = false;
+    cancelDiscoverTagsSwap();
+    state.discoverTagSeq++;
+    state.discoverSessionSeq++;
+    state.discoverPeerCursor = 0;
+    state.discoverLikedTrackIds = [];
+    state.discoverSkippedArtists = [];
+    state.discoverMixSeeds = new Map();
 
     const oldDiscover = state.playlists.find(
       (p) => p.isDiscover || p.id === DISCOVER_PLAYLIST_ID
@@ -4635,9 +5533,11 @@
     scheduleSave();
     setStatus(t("status.discover_started", { title: seedTrack.title }), "loading");
 
-    // Start playing the chosen seed immediately and queue 2 curated related tracks behind it
+    // Start playing the chosen seed immediately, queue 2 curated related tracks,
+    // and extract consensus genre/era tags in the background (0ms playback delay)
     playTrackAt(0, DISCOVER_PLAYLIST_ID);
     feedDiscoverTracks(discoverPl, seedTrack, 2);
+    loadDiscoverTagsForSeed(seedTrack);
   }
 
   async function launchDiscoverPicker() {
@@ -4660,6 +5560,70 @@
 
   if (el.btnDiscover) {
     el.btnDiscover.addEventListener("click", launchDiscoverPicker);
+  }
+  if (el.discoverModeStrict) {
+    el.discoverModeStrict.addEventListener("click", () => setDiscoverStrictMode(true));
+  }
+  if (el.discoverModeFree) {
+    el.discoverModeFree.addEventListener("click", () => setDiscoverStrictMode(false));
+  }
+  if (el.discoverModalStrict) {
+    el.discoverModalStrict.addEventListener("click", () => setDiscoverStrictMode(true));
+  }
+  if (el.discoverModalFree) {
+    el.discoverModalFree.addEventListener("click", () => setDiscoverStrictMode(false));
+  }
+  if (el.btnDiscoverTagsMore) {
+    el.btnDiscoverTagsMore.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openDiscoverTagsPopover();
+    });
+  }
+  if (el.discoverTagsBackdrop) {
+    el.discoverTagsBackdrop.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeDiscoverTagsPopover();
+      armCtxDismissSwallow();
+    });
+  }
+  if (el.discoverBar && typeof ResizeObserver !== "undefined") {
+    const discoverBarResizeObserver = new ResizeObserver(() => {
+      if (!el.discoverBar.classList.contains("hidden")) {
+        layoutDiscoverTagChips();
+      }
+    });
+    discoverBarResizeObserver.observe(el.discoverBar);
+  }
+  if (el.btnDiscoverAddTag && el.discoverTagInput) {
+    const closeTagInput = () => {
+      el.discoverTagInput.value = "";
+      el.discoverTagInput.classList.add("hidden");
+      layoutDiscoverTagChips();
+    };
+    el.btnDiscoverAddTag.addEventListener("click", () => {
+      closeDiscoverTagsPopover();
+      el.discoverTagInput.classList.remove("hidden");
+      layoutDiscoverTagChips();
+      el.discoverTagInput.focus();
+    });
+    el.discoverTagInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        addDiscoverTag(el.discoverTagInput.value);
+        closeTagInput();
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeTagInput();
+      }
+    });
+    el.discoverTagInput.addEventListener("blur", () => {
+      if (el.discoverTagInput.value.trim()) {
+        addDiscoverTag(el.discoverTagInput.value);
+      }
+      closeTagInput();
+    });
   }
   if (el.discoverX) el.discoverX.addEventListener("click", closeDiscoverModal);
   if (el.discoverCancel) el.discoverCancel.addEventListener("click", closeDiscoverModal);
@@ -4725,9 +5689,23 @@
     if (resolve) resolve(Boolean(accepted));
   }
 
-  function askConfirm({ title, message, okLabel, cancelLabel, diagText = null, danger = true }) {
+  function askConfirm({
+    title,
+    message,
+    okLabel,
+    cancelLabel,
+    diagText = null,
+    danger = true,
+    variant = null,
+  }) {
     if (!el.confirmModal) return Promise.resolve(false);
     hideContextMenu();
+    const resolvedVariant = variant || (danger ? "danger" : "info");
+    if (el.confirmCard) {
+      el.confirmCard.classList.toggle("is-danger", resolvedVariant === "danger");
+      el.confirmCard.classList.toggle("is-discover", resolvedVariant === "discover");
+      el.confirmCard.classList.toggle("is-info", resolvedVariant === "info");
+    }
     el.confirmTitle.textContent = title;
     el.confirmMessage.textContent = message;
     if (el.confirmDiag) {
@@ -4740,7 +5718,9 @@
       }
     }
     el.confirmOk.textContent = okLabel;
-    el.confirmOk.classList.toggle("confirm-btn-danger", danger);
+    el.confirmOk.classList.toggle("confirm-btn-danger", resolvedVariant === "danger");
+    el.confirmOk.classList.toggle("confirm-btn-discover", resolvedVariant === "discover");
+    el.confirmOk.classList.toggle("confirm-btn-info", resolvedVariant === "info");
     if (cancelLabel === null) {
       el.confirmCancel.classList.add("hidden");
       el.confirmCancel.textContent = "";
@@ -4750,10 +5730,6 @@
     }
     el.confirmModal.classList.remove("hidden");
     el.confirmModal.setAttribute("aria-hidden", "false");
-    requestAnimationFrame(() => {
-      if (cancelLabel === null) el.confirmOk.focus();
-      else el.confirmCancel.focus();
-    });
     return new Promise((resolve) => {
       activeConfirmResolve = resolve;
     });
@@ -4780,7 +5756,7 @@
       state.ytdlpAlertFlag = true;
       renderEngineBadge();
       const parts = raw.split("::");
-      const diag = parts[1] || "WenAmp | policy_alert";
+      const diag = parts[1] || "WenVox | policy_alert";
       const detail = parts.slice(2).join("::") || raw;
       setStatus(`${t("alert.yt_title")} — ${detail}`, isPlayingNow ? "playing" : "error");
       const shouldCopy = await askConfirm({
@@ -4808,7 +5784,7 @@
     if (ev.target === el.confirmModal) closeConfirmModal(false);
   });
 
-  // Keyboard Shortcuts & Tips Modal (click on WenAmp logo)
+  // Keyboard Shortcuts & Tips Modal (click on WenVox logo)
   function isShortcutsOpen() {
     return el.shortcutsModal && !el.shortcutsModal.classList.contains("hidden");
   }
@@ -4879,6 +5855,7 @@
 
   el.btnClearPl.addEventListener("click", async () => {
     const pl = getActivePlaylist();
+    if (pl.isDiscover) return;
     if (pl.tracks.length === 0) {
       setStatus(t("status.already_empty"), "");
       return;
@@ -4907,7 +5884,7 @@
     setStatus(t("status.cleared"), "");
   });
 
-  // Export & Import shareable playlists (.wenamp.json; also accepts legacy .buenamp.json)
+  // Export & Import shareable playlists (.wenvox.json; also accepts legacy .wenamp.json & .buenamp.json)
   function isSafeRemoteUrl(raw) {
     if (typeof raw !== "string" || raw.length === 0 || raw.length > 2048) return false;
     try {
@@ -4960,14 +5937,14 @@
 
     const skippedLocal = pl.tracks.length - remoteTracks.length;
     const payload = {
-      format: "wenamp-playlist",
+      format: "wenvox-playlist",
       version: 1,
       name: pl.name,
       exported_at: new Date().toISOString(),
       tracks: remoteTracks,
     };
     const jsonContent = JSON.stringify(payload, null, 2);
-    const suggestedName = `${sanitizeFilenameStem(pl.name)}.wenamp.json`;
+    const suggestedName = `${sanitizeFilenameStem(pl.name)}.wenvox.json`;
 
     try {
       if (typeof window.showSaveFilePicker === "function") {
@@ -4975,8 +5952,8 @@
           suggestedName,
           types: [
             {
-              description: "Playlist de WenAmp",
-              accept: { "application/json": [".wenamp.json", ".json"] },
+              description: "Playlist de WenVox",
+              accept: { "application/json": [".wenvox.json", ".wenamp.json", ".json"] },
             },
           ],
         });
@@ -5063,7 +6040,7 @@
       const rawName =
         typeof parsed.name === "string" && parsed.name.trim()
           ? parsed.name.replace(/[\x00-\x1f]/g, " ").trim().slice(0, 48)
-          : file.name.replace(/\.(wenamp|buenamp)\.json$/i, "").replace(/\.json$/i, "").slice(0, 48) || t("pl.imported_name");
+          : file.name.replace(/\.(wenvox|wenamp|buenamp)\.json$/i, "").replace(/\.json$/i, "").slice(0, 48) || t("pl.imported_name");
 
       const newId = `pl-${Date.now()}`;
       const importedPl = { id: newId, name: rawName, isDiscover: false, lastAddedAt: 0, tracks: importedTracks };
@@ -5108,7 +6085,11 @@
     state.isPinned = !state.isPinned;
     el.btnPin.classList.toggle("active", state.isPinned);
     try {
-      await currentWindow?.setAlwaysOnTop(state.isPinned);
+      if (invoke) {
+        await invoke("set_window_pinned", { pinned: state.isPinned });
+      } else {
+        await currentWindow?.setAlwaysOnTop(state.isPinned);
+      }
     } catch (_) {}
   }
 
@@ -5263,7 +6244,7 @@
     renderEngineBadge();
     const pl = getPlayingPlaylist();
     const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
-    updateMarquee(formatLcdTitle(active), active ? active.title : "WenAmp");
+    updateMarquee(formatLcdTitle(active), active ? active.title : "WenVox");
     if (notify && i18n) {
       setStatus(t("status.lang_changed", { label: i18n.getLanguageLabel(state.language) }));
       scheduleSave();
@@ -5533,6 +6514,17 @@
 
     const activePl = getActivePlaylist();
     if (activePl && activePl.isDiscover) {
+      // Positive human reinforcement only when saved during Strict mode (Free-mode saves never taint Strict anchor)
+      const likedVid = extractYoutubeVideoId(track.target);
+      if (likedVid && state.discoverStrict) {
+        state.discoverLikedTrackIds = state.discoverLikedTrackIds.filter((id) => id !== likedVid);
+        state.discoverLikedTrackIds.push(likedVid);
+        if (state.discoverLikedTrackIds.length > 5) {
+          state.discoverLikedTrackIds.shift();
+        }
+        const likedSig = `${track.artist || ""}||${track.title || ""}`;
+        state.discoverSkippedArtists = state.discoverSkippedArtists.filter((s) => s !== likedSig);
+      }
       const targetRow =
         sourceRowEl ||
         (() => {
@@ -5705,7 +6697,7 @@
       return;
     }
 
-    // General WenAmp deck/chrome context menu
+    // General WenVox deck/chrome context menu
     showDeckContextMenu(ev.clientX, ev.clientY);
   });
 
@@ -5776,6 +6768,11 @@
 
   // Keyboard shortcuts (Winamp-inspired)
   window.addEventListener("keydown", (ev) => {
+    if (state.discoverTagsPopoverOpen && ev.key === "Escape") {
+      ev.preventDefault();
+      closeDiscoverTagsPopover();
+      return;
+    }
     if (state.trackPlPopoverOpen && ev.key === "Escape") {
       ev.preventDefault();
       closeTrackPlPopover();
@@ -5955,6 +6952,15 @@
             .filter((s) => typeof s === "string" && s.trim().length >= 2)
             .slice(0, MAX_SEARCH_HISTORY);
         }
+        if (typeof saved.discover_strict === "boolean") {
+          state.discoverStrict = saved.discover_strict;
+        }
+        if (Array.isArray(saved.discover_tags)) {
+          state.discoverTags = saved.discover_tags
+            .filter((tg) => typeof tg === "string" && tg.trim().length >= 2)
+            .map((tg) => tg.trim().toLowerCase())
+            .slice(0, 8);
+        }
         if (Array.isArray(saved.playlists) && saved.playlists.length > 0) {
           state.playlists = saved.playlists.map((p) => ({
             ...p,
@@ -5992,6 +6998,12 @@
     syncBalanceVisual();
     el.audio.volume = state.volume;
     applyLanguage(state.language, false);
+    const restoredDiscover = state.playlists.find(
+      (p) => (p.isDiscover || p.id === DISCOVER_PLAYLIST_ID) && p.tracks.length > 0
+    );
+    if (restoredDiscover && state.discoverStrict && state.discoverTags.length === 0) {
+      loadDiscoverTagsForSeed(restoredDiscover.tracks[0]);
+    }
     const rememberedRow = el.trackList?.querySelector(".track-item.active");
     if (rememberedRow) {
       rememberedRow.scrollIntoView({ block: "nearest" });

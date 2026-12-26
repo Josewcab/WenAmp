@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="es" data-skin="classic">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WenVox — Vuelve a escuchar música como antes</title>
+    <meta
+      name="description"
+      content="Reproductor de escritorio ligero (~5 MB) inspirado en los clásicos de los 2000. Escucha YouTube, SoundCloud, Bandcamp y audio local sin cortes, sin cuentas y sin telemetría para Windows, macOS y Linux."
+    />
+    <link rel="icon" type="image/png" href="./wenvox-logo.png" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="bg-glow" aria-hidden="true"></div>
+
+    <!-- Sticky Navigation -->
+    <header class="site-header">
+      <div class="container nav-inner">
+        <a class="brand" href="#top" aria-label="WenVox">
+          <img class="brand-logo" src="./wenvox-logo.png" alt="WenVox" width="24" height="24" />
+          <span class="brand-name">WENVOX</span>
+          <span id="nav-version-badge" class="version-pill">v1.0.0</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Navegación">
+          <a href="#skins" data-i18n="nav.skins">Skins</a>
+          <a href="#discover-demo" data-i18n="nav.discover">Descubrir</a>
+          <a href="#features" data-i18n="nav.features">Características</a>
+          <a href="#download" data-i18n="nav.download">Descargar</a>
+          <a href="#first-run" data-i18n="nav.first_run">Primera vez</a>
+        </nav>
+
+        <div class="nav-controls">
+          <div class="skin-dots" role="group" aria-label="Skin">
+            <button class="skin-dot is-active" data-skin-pick="classic" title="Classic" aria-label="Skin Classic"></button>
+            <button class="skin-dot" data-skin-pick="minimal-dark" title="Minimal Dark" aria-label="Skin Minimal Dark"></button>
+            <button class="skin-dot" data-skin-pick="retro-amber" title="Retro Amber" aria-label="Skin Retro Amber"></button>
+            <button class="skin-dot" data-skin-pick="paper-light" title="Paper Light" aria-label="Skin Paper Light"></button>
+          </div>
+          <button id="lang-toggle" class="lang-btn" type="button" aria-label="Cambiar idioma">EN</button>
+          <a
+            class="gh-btn"
+            href="https://github.com/Josewcab/WenVox"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub"
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+            </svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- HERO -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy reveal">
+            <div class="hero-eyebrow">
+              <span class="pulse-led" aria-hidden="true"></span>
+              <span data-i18n="hero.eyebrow">RUST + TAURI V2 · OPEN SOURCE · WINDOWS · MACOS · LINUX</span>
+            </div>
+
+            <h1 class="hero-title" data-i18n-html="hero.title">
+              Vuelve a escuchar música<br />
+              <span class="accent-text">como antes.</span>
+            </h1>
+
+            <p class="hero-subtitle" data-i18n="hero.subtitle">
+              El reproductor de escritorio de los 2000, traído al presente: abre tus listas, ajusta el ecualizador y escucha tu música sin cortes, sin cuentas y sin depender del navegador.
+            </p>
+
+            <div class="hero-sources" aria-label="Fuentes compatibles">
+              <span class="src-pill is-yt"><span class="src-glyph" aria-hidden="true">▶</span><span>YouTube</span></span>
+              <span class="src-pill is-sc"><span class="src-glyph" aria-hidden="true">≋</span><span>SoundCloud</span></span>
+              <span class="src-pill is-bc"><span class="src-glyph" aria-hidden="true">◉</span><span>Bandcamp</span></span>
+              <span class="src-pill is-local"><span class="src-glyph" aria-hidden="true">♪</span><span data-i18n="hero.src_local">MP3 · FLAC · Local</span></span>
+            </div>
+
+            <div class="hero-actions">
+              <a id="hero-download-btn" class="btn-primary" href="#download">
+                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 3v10m0 0l-4-4m4 4l4-4M4 16h12" />
+                </svg>
+                <span id="hero-download-label" data-i18n="hero.dl_default">Descargar WenVox</span>
+              </a>
+              <a class="btn-secondary" href="#download" data-i18n="hero.all_platforms">Todas las plataformas</a>
+            </div>
+            <p id="hero-download-meta" class="hero-dl-meta" data-i18n="hero.dl_meta_default">
+              Windows (.exe / Portable) · macOS Universal (.dmg) · Linux (.AppImage / .deb)
+            </p>
+
+            <div class="hero-stats">
+              <div class="stat-pill">
+                <span class="stat-val">~5 MB</span>
+                <span class="stat-lbl" data-i18n="stat.size">Binario nativo</span>
+              </div>
+              <div class="stat-pill">
+                <span class="stat-val">0</span>
+                <span class="stat-lbl" data-i18n="stat.ads">Cortes ni registros</span>
+              </div>
+              <div class="stat-pill">
+                <span class="stat-val">10</span>
+                <span class="stat-lbl" data-i18n="stat.eq">Bandas EQ + Limiter</span>
+              </div>
+              <div class="stat-pill">
+                <span class="stat-val">6</span>
+                <span class="stat-lbl" data-i18n="stat.langs">Idiomas auto</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Live WenVox Deck -->
+          <div class="hero-stage reveal">
+            <div class="stage-toolbar">
+              <span class="stage-hint" data-i18n="stage.hint">Pruébalo aquí en vivo</span>
+              <button id="demo-mini-toggle" class="stage-mini-btn" type="button">
+                <span data-i18n="stage.to_mini">Ver Mini-reproductor</span>
+              </button>
+            </div>
+
+            <div id="demo-player-shell" class="demo-player-shell">
+              <!-- Full Classic Deck (Faithful WenVox Layout) -->
+              <div id="demo-deck" class="demo-deck">
+                <div class="demo-titlebar">
+                  <div class="demo-title-left">
+                    <span id="demo-led" class="demo-led playing"></span>
+                    <select id="demo-skin-select" class="demo-skin-select" aria-label="Skin">
+                      <option value="classic">Classic</option>
+                      <option value="minimal-dark">Minimal Dark</option>
+                      <option value="retro-amber">Retro Amber</option>
+                      <option value="paper-light">Paper Light</option>
+                    </select>
+                  </div>
+                  <div class="demo-grooves" aria-hidden="true"></div>
+                  <span class="demo-title-text">WENVOX</span>
+                  <div class="demo-grooves" aria-hidden="true"></div>
+                  <div class="demo-win-btns">
+                    <span class="demo-wbtn is-pin" title="PIN">PIN</span>
+                    <button id="demo-btn-to-mini" class="demo-wbtn" type="button" title="Mini-reproductor">_</button>
+                    <span class="demo-wbtn">−</span>
+                    <span class="demo-wbtn">×</span>
+                  </div>
+                </div>
+
+                <!-- 2-Column Real LCD Deck -->
+                <div class="demo-lcd-grid">
+                  <div class="demo-lcd-left">
+                    <div class="demo-time-row">
+                      <span id="demo-play-tri" class="demo-play-tri">▶</span>
+                      <button id="demo-clock" class="demo-clock" type="button" title="Cambiar modo de reloj">01:42</button>
+                      <span id="demo-clock-mode" class="demo-clock-mode"></span>
+                    </div>
+                    <canvas id="demo-vis" class="demo-vis" width="168" height="44" title="Clic para cambiar entre barras y onda"></canvas>
+                  </div>
+
+                  <div class="demo-lcd-right">
+                    <div class="demo-marquee-box">
+                      <span id="demo-marquee" class="demo-marquee">TATSURO YAMASHITA — RIDE ON TIME</span>
+                    </div>
+                    <div class="demo-specs">
+                      <span class="spec-box"><b id="demo-kbps">130</b></span>
+                      <span class="spec-unit">kbps</span>
+                      <span class="spec-box"><b>44</b></span>
+                      <span class="spec-unit">kHz</span>
+                      <span class="spec-mono">mono</span>
+                      <span class="spec-stereo">stereo</span>
+                    </div>
+                    <div class="demo-vol-row">
+                      <span class="demo-vol-lbl">VOL</span>
+                      <div class="demo-vol-track"><span class="demo-vol-thumb"></span></div>
+                      <div class="demo-bal-track"><span class="demo-bal-thumb"></span></div>
+                      <span class="demo-mini-hw"><i>■</i> EQ</span>
+                      <span class="demo-mini-hw is-on"><i>▣</i> PL</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Seek Groove with Classic Gold/Metallic Thumb -->
+                <div class="demo-seek-row">
+                  <div id="demo-seek-track" class="demo-seek-track">
+                    <div id="demo-seek-fill" class="demo-seek-fill" style="width: 40%"></div>
+                    <span id="demo-seek-thumb" class="demo-seek-thumb" style="left: 40%"></span>
+                  </div>
+                </div>
+
+                <!-- Metallic Transport Bar -->
+                <div class="demo-controls-row">
+                  <div class="demo-transport-group">
+                    <div class="demo-transport">
+                      <button id="demo-prev" class="demo-ctrl" type="button" aria-label="Anterior">⏮</button>
+                      <button id="demo-play" class="demo-ctrl is-play" type="button" aria-label="Play">▶</button>
+                      <button id="demo-pause" class="demo-ctrl" type="button" aria-label="Pausa">❚❚</button>
+                      <button id="demo-stop" class="demo-ctrl" type="button" aria-label="Stop">■</button>
+                      <button id="demo-next" class="demo-ctrl" type="button" aria-label="Siguiente">⏭</button>
+                    </div>
+                    <span class="demo-ctrl demo-eject" aria-hidden="true">⏏</span>
+                  </div>
+                  <div class="demo-modes">
+                    <button id="demo-shuf" class="demo-mode-btn" type="button"><i class="mode-led"></i> SHUFFLE</button>
+                    <button id="demo-rep" class="demo-mode-btn is-on" type="button"><i class="mode-led"></i> RPT</button>
+                    <img class="demo-corner-logo" src="./wenvox-logo.png" alt="" width="20" height="20" />
+                  </div>
+                </div>
+
+                <!-- Playlist Divider -->
+                <div class="demo-pl-divider" aria-hidden="true">
+                  <div class="demo-grooves"></div>
+                  <span>WENVOX PLAYLIST</span>
+                  <div class="demo-grooves"></div>
+                </div>
+
+                <!-- Search Capsule -->
+                <div class="demo-search-mock" aria-hidden="true">
+                  <span class="demo-search-globe">🌐</span>
+                  <span class="demo-search-ph" data-i18n="deck.search_ph">Buscar en YouTube o pegar enlace...</span>
+                  <span class="demo-search-go">⌕</span>
+                </div>
+
+                <!-- Playlist Tabs -->
+                <div class="demo-pl-tabs-row">
+                  <div class="demo-pl-tabs">
+                    <div class="demo-tab is-active">
+                      <span>mainlist</span>
+                      <span class="demo-tab-right"><span class="demo-tab-cnt">21</span> ▾</span>
+                    </div>
+                    <div class="demo-tab is-discover">
+                      <span>🔥 Descubrir</span>
+                      <span class="demo-tab-cnt is-orange">7</span>
+                    </div>
+                  </div>
+                  <div class="demo-pl-tools" aria-hidden="true">
+                    <span class="demo-tool-btn">+</span>
+                    <span class="demo-tool-btn is-fire">🔥</span>
+                  </div>
+                </div>
+
+                <ul id="demo-tracklist" class="demo-tracklist"></ul>
+
+                <!-- Bottom Playlist Actions + Status Bar -->
+                <div class="demo-pl-footer">
+                  <div class="demo-pl-foot-btns" aria-hidden="true">
+                    <span>IMP</span>
+                    <span>EXP</span>
+                    <span class="is-dim">CLR</span>
+                  </div>
+                  <div id="demo-pl-total" class="demo-pl-total">01:42 / 18:21</div>
+                  <span class="demo-pl-jmp" aria-hidden="true">JMP</span>
+                </div>
+                <div class="demo-statusbar">
+                  <span id="demo-status-txt" data-i18n="deck.status_ready">Reproduciendo · Audio oficial</span>
+                  <span class="demo-ytdlp-ver">yt-dlp 2026.12</span>
+                </div>
+              </div>
+
+              <!-- Walkman Mini-Pill View -->
+              <div id="demo-mini-pill" class="demo-mini-pill hidden">
+                <button id="mini-demo-play" class="mini-orb-btn" type="button" aria-label="Play/Pausa">❚❚</button>
+                <div class="mini-lcd-box">
+                  <canvas id="mini-demo-vis" width="26" height="24"></canvas>
+                  <div class="mini-lcd-txt">
+                    <div id="mini-demo-title" class="mini-title">Tatsuro Yamashita - Ride on Time</div>
+                    <div id="mini-demo-time" class="mini-time">01:42 / 04:17</div>
+                  </div>
+                </div>
+                <div class="mini-nav">
+                  <button id="mini-demo-prev" class="mini-sm-btn" type="button" aria-label="Anterior">◀◀</button>
+                  <button id="mini-demo-next" class="mini-sm-btn" type="button" aria-label="Siguiente">▶▶</button>
+                  <button id="mini-demo-expand" class="mini-sm-btn is-expand" type="button" title="Expandir">↗</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Skin Switcher Strip -->
+            <div class="stage-skins" id="skins">
+              <button class="skin-chip is-active" data-skin-pick="classic" type="button">
+                <span class="swatch swatch-classic"></span> Classic
+              </button>
+              <button class="skin-chip" data-skin-pick="minimal-dark" type="button">
+                <span class="swatch swatch-dark"></span> Minimal Dark
+              </button>
+              <button class="skin-chip" data-skin-pick="retro-amber" type="button">
+                <span class="swatch swatch-amber"></span> Retro Amber
+              </button>
+              <button class="skin-chip" data-skin-pick="paper-light" type="button">
+                <span class="swatch swatch-paper"></span> Paper Light
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- INTERACTIVE HIGHLIGHTS -->
+      <section id="discover-demo" class="section">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="section-kicker" data-i18n="sec.showcase_kicker">HECHO PARA ESCUCHAR SIN DISTRACCIONES</span>
+            <h2 class="section-title" data-i18n="sec.showcase_title">Estética de los 2000. Motor inteligente de hoy.</h2>
+          </div>
+
+          <div class="showcase-grid">
+            <!-- Discover Interactive Demo -->
+            <article class="card card-discover reveal">
+              <div class="card-top">
+                <span class="card-tag is-discover">🔥 DESCUBRIR</span>
+                <h3 data-i18n="disc.title">Radio inteligente: modo Estricto o Libre</h3>
+                <p data-i18n="disc.body">
+                  Elige una canción y WenVox genera una radio curada con enfriamiento por artista y precarga instantánea. En <b>Estricto</b> detecta los tags del estilo automáticamente; en <b>Libre</b> te deja viajar canción a canción. Guarda tus hallazgos con <b>♪+</b>.
+                </p>
+              </div>
+
+              <div class="disc-widget">
+                <canvas id="ember-canvas" class="ember-canvas" aria-hidden="true"></canvas>
+                <div class="disc-bar-mock">
+                  <div class="disc-seg" role="group" aria-label="Modo Descubrir">
+                    <button id="disc-btn-strict" class="disc-seg-btn is-active" type="button" data-i18n="disc.strict">Estricto</button>
+                    <button id="disc-btn-free" class="disc-seg-btn" type="button" data-i18n="disc.free">Libre</button>
+                  </div>
+                  <div id="disc-tags-mock" class="disc-tags-mock">
+                    <span class="disc-chip">city pop <button type="button" class="disc-chip-x" aria-label="Quitar">×</button></span>
+                    <span class="disc-chip">80s <button type="button" class="disc-chip-x" aria-label="Quitar">×</button></span>
+                    <span class="disc-chip">japan <button type="button" class="disc-chip-x" aria-label="Quitar">×</button></span>
+                  </div>
+                </div>
+                <ul id="disc-list-mock" class="disc-list-mock">
+                  <li class="disc-row">
+                    <span class="disc-idx">1.</span>
+                    <span class="disc-name"><b>Tatsuro Yamashita</b> — Sparkle</span>
+                    <button class="disc-save-btn" type="button" title="Guardar en playlist">♪+</button>
+                  </li>
+                  <li class="disc-row">
+                    <span class="disc-idx">2.</span>
+                    <span class="disc-name"><b>Mariya Takeuchi</b> — Plastic Love</span>
+                    <button class="disc-save-btn" type="button" title="Guardar en playlist">♪+</button>
+                  </li>
+                  <li class="disc-row">
+                    <span class="disc-idx">3.</span>
+                    <span class="disc-name"><b>Toshiki Kadomatsu</b> — Offshore</span>
+                    <button class="disc-save-btn" type="button" title="Guardar en playlist">♪+</button>
+                  </li>
+                </ul>
+                <div id="disc-toast" class="disc-toast" data-i18n="disc.try_click">Pulsa ♪+ en cualquier tema para ver el efecto 16-bit</div>
+              </div>
+            </article>
+
+            <!-- Interactive 10-Band EQ -->
+            <article class="card card-eq reveal">
+              <div class="card-top">
+                <span class="card-tag">32-BIT WEB AUDIO</span>
+                <h3 data-i18n="eq.title">Ecualizador de 10 bandas + Limitador</h3>
+                <p data-i18n="eq.body">
+                  De 70 Hz a 16 kHz con Preamp, balance estéreo L/R, limitador suave anti-distorsión y 10 presets clásicos en tiempo real.
+                </p>
+              </div>
+
+              <div class="eq-widget">
+                <div class="eq-presets" id="eq-presets">
+                  <button class="eq-pill is-active" data-preset="rock" type="button">Rock</button>
+                  <button class="eq-pill" data-preset="electronic" type="button">Electronic</button>
+                  <button class="eq-pill" data-preset="bass" type="button">Bass Boost</button>
+                  <button class="eq-pill" data-preset="jazz" type="button">Jazz</button>
+                  <button class="eq-pill" data-preset="flat" type="button">Flat</button>
+                </div>
+                <canvas id="eq-curve-canvas" class="eq-curve-canvas" width="380" height="72"></canvas>
+                <div id="eq-bars" class="eq-bars" aria-hidden="true"></div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- FULL FEATURE MATRIX -->
+      <section id="features" class="section section-alt">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="section-kicker" data-i18n="sec.feat_kicker">TODO LO QUE NECESITAS, NADA QUE SOBRE</span>
+            <h2 class="section-title" data-i18n="sec.feat_title">Diseñado al detalle para el día a día</h2>
+          </div>
+
+          <div class="feat-grid">
+            <!-- 1. Curated Search + Ghost Autocomplete -->
+            <div class="feat-card reveal">
+              <div class="feat-stage" id="anim-search" aria-hidden="true">
+                <div class="fs-search-bar">
+                  <span class="fs-search-ico">⌕</span>
+                  <span class="fs-search-text">
+                    <span id="fs-typed">tats</span><span id="fs-ghost" class="fs-ghost">uro yamashita</span><span class="fs-caret"></span>
+                  </span>
+                  <kbd id="fs-tab" class="fs-kbd">Tab</kbd>
+                </div>
+                <div class="fs-results" id="fs-results">
+                  <div class="fs-res-row is-official">
+                    <span class="fs-res-title">Tatsuro Yamashita — Sparkle</span>
+                    <span class="fs-badge-off" data-i18n="anim.official">AUDIO OFICIAL</span>
+                  </div>
+                  <div class="fs-res-row is-mv">
+                    <span class="fs-res-title">Sparkle (Official MV +48s intro)</span>
+                    <span class="fs-res-dur">05:02</span>
+                  </div>
+                </div>
+              </div>
+              <h3 data-i18n="f1.title">Búsqueda curada + Autocompletado</h3>
+              <p data-i18n="f1.body">Prioriza audio oficial y letras limpias frente a videoclips con intros eternas. Incluye autocompletado fantasma estilo terminal desde tu historial local.</p>
+            </div>
+
+            <!-- 2. Global Media Keys & Bluetooth -->
+            <div class="feat-card reveal">
+              <div class="feat-stage" id="anim-media" aria-hidden="true">
+                <div class="fm-osd" id="fm-osd">
+                  <div class="fm-osd-top">
+                    <span class="fm-osd-tag">SMTC · Now Playing · MPRIS</span>
+                    <div class="fm-eq-bars" id="fm-eq-bars">
+                      <i></i><i></i><i></i><i></i><i></i>
+                    </div>
+                  </div>
+                  <div class="fm-osd-track" id="fm-track">Ride on Time — Tatsuro Yamashita</div>
+                </div>
+                <div class="fm-keys">
+                  <button type="button" class="fm-key" data-fm-key="prev" tabindex="-1">⏮</button>
+                  <button type="button" class="fm-key is-primary" data-fm-key="play" tabindex="-1">⏯</button>
+                  <button type="button" class="fm-key" data-fm-key="next" tabindex="-1">⏭</button>
+                </div>
+              </div>
+              <h3 data-i18n="f2.title">Teclas multimedia y Bluetooth</h3>
+              <p data-i18n="f2.body">Control nativo desde teclado, auriculares y panel del sistema (Windows SMTC, macOS Now Playing / AirPods y Linux MPRIS2) sin abrir la ventana.</p>
+            </div>
+
+            <!-- 3. Real Playlists on Disk + Shuffle + JMP -->
+            <div class="feat-card reveal">
+              <div class="feat-stage" id="anim-playlist" aria-hidden="true">
+                <div class="fp-head">
+                  <span class="fp-file">mainlist.wenvox.json</span>
+                  <div class="fp-pills">
+                    <span id="fp-shf" class="fp-pill">SHF</span>
+                    <span id="fp-jmp" class="fp-pill">J · JMP</span>
+                  </div>
+                </div>
+                <div class="fp-list" id="fp-list">
+                  <div class="fp-row" data-fp-id="0"><span>1.</span><em>Sparkle</em><b>04:14</b></div>
+                  <div class="fp-row" data-fp-id="1"><span>2.</span><em>Plastic Love</em><b>04:53</b></div>
+                  <div class="fp-row" data-fp-id="2"><span>3.</span><em>Instant Crush</em><b>05:37</b></div>
+                </div>
+              </div>
+              <h3 data-i18n="f3.title">Playlists reales en disco</h3>
+              <p data-i18n="f3.body">Cada lista se guarda automáticamente en un archivo .wenvox.json limpio. Importa, exporta, mezcla con Shuffle real, salta con JMP (J) y detecta fuentes borradas.</p>
+            </div>
+
+            <!-- 4. CSS Skins & Skin Packs -->
+            <div class="feat-card reveal">
+              <div class="feat-stage fs-skin-stage" id="anim-skins" data-preview-skin="classic" title="Clic para aplicar esta skin">
+                <div class="fsk-mini-win">
+                  <div class="fsk-bar">
+                    <span class="fsk-title">WENVOX</span>
+                    <span class="fsk-dots"><i></i><i></i><i></i></span>
+                  </div>
+                  <div class="fsk-body">
+                    <div class="fsk-lcd">
+                      <span class="fsk-time">02:41</span>
+                      <span class="fsk-bars"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                    </div>
+                    <div class="fsk-btns">
+                      <span>⏮</span><span>▶</span><span>⏭</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="fsk-caption">
+                  <span class="fsk-dots-nav" id="fsk-dots">
+                    <i class="is-active"></i><i></i><i></i><i></i>
+                  </span>
+                  <span id="fsk-label" class="fsk-label">Classic</span>
+                </div>
+              </div>
+              <h3 data-i18n="f4.title">Skins CSS y Skin Packs</h3>
+              <p data-i18n="f4.body">4 skins incluidas y soporte para carpetas Skin Pack con texturas, sprites y fuentes locales 100% offline y sandboxed. Crea las tuyas siguiendo nuestra guía.</p>
+              <a class="feat-link" href="https://github.com/Josewcab/WenVox/blob/main/SKINS_GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="f4.link">Ver guía de Skins →</a>
+            </div>
+
+            <!-- 5. 1-Click yt-dlp Updater + SHA-256 -->
+            <div class="feat-card reveal">
+              <div class="feat-stage" id="anim-updater" aria-hidden="true">
+                <div class="fu-top">
+                  <span class="fu-repo">github.com/yt-dlp</span>
+                  <span id="fu-btn" class="fu-btn" data-i18n="anim.update_btn">Actualizar</span>
+                </div>
+                <div class="fu-bar-wrap">
+                  <div id="fu-bar" class="fu-bar-fill"></div>
+                </div>
+                <div class="fu-foot">
+                  <span id="fu-status" class="fu-status">v2026.12 · SHA-256</span>
+                  <span id="fu-badge" class="fu-sha-badge" data-i18n="anim.sha_ok">✓ SHA-256 OK</span>
+                </div>
+              </div>
+              <h3 data-i18n="f5.title">Motor yt-dlp actualizable en 1 clic</h3>
+              <p data-i18n="f5.body">Si YouTube cambia algo, actualiza el motor desde dentro de WenVox contra GitHub oficial con verificación obligatoria SHA-256, sin consola ni reinstalar.</p>
+            </div>
+
+            <!-- 6. True Privacy & Multi-Source -->
+            <div class="feat-card reveal">
+              <div class="feat-stage" id="anim-privacy" aria-hidden="true">
+                <div class="fpr-flow">
+                  <div class="fpr-sources">
+                    <span>YouTube</span>
+                    <span>SoundCloud</span>
+                    <span>Bandcamp</span>
+                    <span>FLAC · MP3</span>
+                  </div>
+                  <svg class="fpr-wires" viewBox="0 0 64 96" preserveAspectRatio="none">
+                    <path class="fpr-wire" d="M0 12 C28 12, 34 48, 64 48" />
+                    <path class="fpr-wire" d="M0 36 C26 36, 36 48, 64 48" />
+                    <path class="fpr-wire" d="M0 60 C26 60, 36 48, 64 48" />
+                    <path class="fpr-wire" d="M0 84 C28 84, 34 48, 64 48" />
+                    <path class="fpr-pulse p1" d="M0 12 C28 12, 34 48, 64 48" />
+                    <path class="fpr-pulse p2" d="M0 36 C26 36, 36 48, 64 48" />
+                    <path class="fpr-pulse p3" d="M0 60 C26 60, 36 48, 64 48" />
+                    <path class="fpr-pulse p4" d="M0 84 C28 84, 34 48, 64 48" />
+                  </svg>
+                  <div class="fpr-node">
+                    <span class="fpr-led"></span>
+                    <strong>127.0.0.1</strong>
+                    <small data-i18n="anim.zero_track">0 cuentas · 0 cookies</small>
+                  </div>
+                </div>
+              </div>
+              <h3 data-i18n="f6.title">Privacidad real y multi-fuente</h3>
+              <p data-i18n="f6.body">Reproduce YouTube, SoundCloud, Bandcamp y archivos locales (MP3, FLAC, WAV, OGG, M4A, OPUS). Cero cuentas, cero cookies, proxy exclusivo en 127.0.0.1.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DOWNLOADS -->
+      <section id="download" class="section">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="section-kicker" data-i18n="sec.dl_kicker">DESCARGA GRATUITA · COMPILADO EN PÚBLICO</span>
+            <h2 class="section-title" data-i18n="sec.dl_title">Elige tu sistema operativo</h2>
+            <p class="section-sub" id="dl-release-note" data-i18n="sec.dl_sub">
+              Todos los instaladores se compilan automáticamente en GitHub Actions desde el código fuente abierto.
+            </p>
+          </div>
+
+          <div class="dl-grid">
+            <!-- Windows -->
+            <div class="dl-card reveal" data-os-card="windows">
+              <div class="dl-card-head">
+                <span class="os-badge" data-i18n="dl.your_os">Tu sistema</span>
+                <h3>Windows</h3>
+                <span class="os-arch">Windows 10 / 11 (64-bit)</span>
+              </div>
+              <div class="dl-card-btns">
+                <a id="dl-win-exe" class="btn-primary btn-full" href="https://github.com/Josewcab/WenVox/releases/latest">
+                  <span data-i18n="dl.win_exe">Instalador (.exe)</span>
+                </a>
+                <a id="dl-win-zip" class="btn-secondary btn-full" href="https://github.com/Josewcab/WenVox/releases/latest">
+                  <span data-i18n="dl.win_zip">Versión Portable (.zip)</span>
+                </a>
+              </div>
+              <p class="dl-note" data-i18n="dl.win_note">La versión portable guarda tus playlists dentro de la misma carpeta (ideal para USB).</p>
+            </div>
+
+            <!-- macOS -->
+            <div class="dl-card reveal" data-os-card="macos">
+              <div class="dl-card-head">
+                <span class="os-badge" data-i18n="dl.your_os">Tu sistema</span>
+                <h3>macOS</h3>
+                <span class="os-arch">Apple Silicon (M1–M4) &amp; Intel</span>
+              </div>
+              <div class="dl-card-btns">
+                <a id="dl-mac-dmg" class="btn-primary btn-full" href="https://github.com/Josewcab/WenVox/releases/latest">
+                  <span data-i18n="dl.mac_dmg">Universal (.dmg)</span>
+                </a>
+              </div>
+              <p class="dl-note" data-i18n="dl.mac_note">Arrastra WenVox a Aplicaciones. Ver paso de apertura abajo la primera vez.</p>
+            </div>
+
+            <!-- Linux -->
+            <div class="dl-card reveal" data-os-card="linux">
+              <div class="dl-card-head">
+                <span class="os-badge" data-i18n="dl.your_os">Tu sistema</span>
+                <h3>Linux</h3>
+                <span class="os-arch">x86_64 · AppImage &amp; Debian/Ubuntu</span>
+              </div>
+              <div class="dl-card-btns">
+                <a id="dl-lin-appimage" class="btn-primary btn-full" href="https://github.com/Josewcab/WenVox/releases/latest">
+                  <span data-i18n="dl.lin_appimage">Descargar .AppImage</span>
+                </a>
+                <a id="dl-lin-deb" class="btn-secondary btn-full" href="https://github.com/Josewcab/WenVox/releases/latest">
+                  <span data-i18n="dl.lin_deb">Paquete .deb</span>
+                </a>
+              </div>
+              <p class="dl-note" data-i18n="dl.lin_note">Incluye plugins de audio GStreamer y soporte nativo MPRIS2.</p>
+            </div>
+          </div>
+
+          <div class="dl-all-link">
+            <a href="https://github.com/Josewcab/WenVox/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.all_releases">
+              Ver historial de versiones y notas de lanzamiento en GitHub →
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- FIRST-RUN TRUST GUIDE -->
+      <section id="first-run" class="section section-alt">
+        <div class="container">
+          <div class="section-head reveal">
+            <span class="section-kicker" data-i18n="sec.trust_kicker">PRIMERA VEZ AL ABRIRLO</span>
+            <h2 class="section-title" data-i18n="sec.trust_title">Sin sustos con los avisos del sistema</h2>
+            <p class="section-sub" data-i18n="sec.trust_sub">
+              WenVox es un proyecto independiente, gratuito y 100% open source sin certificado comercial de pago. Por eso Windows y macOS muestran un aviso la primera vez:
+            </p>
+          </div>
+
+          <div class="trust-grid">
+            <div class="trust-card reveal">
+              <h3>Windows (SmartScreen)</h3>
+              <ol class="trust-steps">
+                <li data-i18n="trust.win1">Al abrir el instalador o el ejecutable, haz clic en <b>«Más información»</b>.</li>
+                <li data-i18n="trust.win2">Pulsa <b>«Ejecutar de todas formas»</b>. Solo te lo pedirá la primera vez.</li>
+              </ol>
+            </div>
+
+            <div class="trust-card reveal">
+              <h3>macOS (Gatekeeper)</h3>
+              <ol class="trust-steps">
+                <li data-i18n="trust.mac1">Abre el <b>.dmg</b> y arrastra <b>WenVox</b> a la carpeta <b>Aplicaciones</b>.</li>
+                <li data-i18n="trust.mac2">Abre <b>Terminal</b> y ejecuta una sola vez este comando para quitar la cuarentena:</li>
+              </ol>
+              <div class="cmd-box">
+                <code id="mac-xattr-cmd">xattr -cr /Applications/WenVox.app</code>
+                <button id="copy-mac-cmd" class="copy-btn" type="button" data-i18n="trust.copy">Copiar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="./wenvox-logo.png" alt="WenVox" width="20" height="20" />
+          <span><b>WenVox</b> · MIT License</span>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/Josewcab/WenVox" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/Josewcab/WenVox/releases" target="_blank" rel="noopener noreferrer" data-i18n="footer.releases">Releases</a>
+          <a href="https://github.com/Josewcab/WenVox/blob/main/SKINS_GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.skins">Guía de Skins</a>
+          <a href="https://github.com/Josewcab/WenVox/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.issues">Reportar fallo</a>
+        </div>
+        <p class="footer-disclaimer" data-i18n="footer.disclaimer">
+          Proyecto independiente de código abierto inspirado en los reproductores clásicos de los 2000. No afiliado con Winamp, YouTube ni Google.
+        </p>
+      </div>
+    </footer>
+
+    <script src="./main.js"></script>
+  </body>
+</html>

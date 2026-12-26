@@ -1,8 +1,8 @@
 > **Idioma:** **Español** | [English](SKINS_GUIDE.en.md)
 
-# WenAmp — Guía de Creación de Skins y Skin Packs (Humanos e IA)
+# WenVox — Guía de Creación de Skins y Skin Packs (Humanos e IA)
 
-WenAmp admite **dos niveles de personalización** sin recompilar el programa y conservando intactas todas las funcionalidades:
+WenVox admite **dos niveles de personalización** sin recompilar el programa y conservando intactas todas las funcionalidades:
 
 1. **Skin CSS simple (1 archivo `skins/<id>.css`):** ideal para paletas de color, degradados metálicos, biseles y formas en CSS puro.
 2. **Skin Pack en carpeta (`skins/<id>/skin.css` + `assets/` + `skin.json` opcional):** pensado para rediseños totales al estilo de los míticos skins de Winamp 2.x (*Zerg Amp*, *Garfield Amp*, *Alien Amp*), con **texturas, ilustraciones, sprites de botones, faders dibujados, siluetas irregulares con transparencia PNG y fuentes pixel locales** — con **0 peticiones a Internet**.
@@ -15,13 +15,13 @@ WenAmp admite **dos niveles de personalización** sin recompilar el programa y c
 
 | Modo de uso | Carpeta `skins/` |
 |---|---|
-| **Instalado en Windows** | `%LOCALAPPDATA%\local.wenamp.player\skins\` *(sin permisos de administrador)* o `skins\` junto al ejecutable |
-| **Linux (`.AppImage` / `.deb`)** | `~/.local/share/local.wenamp.player/skins/` |
-| **macOS (`.dmg` / `.app`)** | `~/Library/Application Support/local.wenamp.player/skins/` |
-| **Versión portátil** | `<carpeta de WenAmp>/skins/` *(junto al ejecutable)* |
+| **Instalado en Windows** | `%LOCALAPPDATA%\local.wenvox.player\skins\` *(sin permisos de administrador)* o `skins\` junto al ejecutable |
+| **Linux (`.AppImage` / `.deb`)** | `~/.local/share/local.wenvox.player/skins/` |
+| **macOS (`.dmg` / `.app`)** | `~/Library/Application Support/local.wenvox.player/skins/` |
+| **Versión portátil** | `<carpeta de WenVox>/skins/` *(junto al ejecutable)* |
 | **Desarrollo** | `skins/` en la raíz del repositorio |
 
-- **Detección en vivo:** al abrir el desplegable de skins (arriba a la izquierda en WenAmp), la app re-escanea `skins/` automáticamente. No hace falta reiniciar.
+- **Detección en vivo:** al abrir el desplegable de skins (arriba a la izquierda en WenVox), la app re-escanea `skins/` automáticamente. No hace falta reiniciar.
 - **Nombre visible:**
   - En skins de 1 archivo: `synthwave-84.css` → **Synthwave 84**.
   - En Skin Packs en carpeta: si incluyes `skin.json` con `"name"`, se usa ese nombre exacto (hasta 48 caracteres); si no, se convierte el nombre de la carpeta automáticamente.
@@ -47,7 +47,7 @@ Ejemplo de `skin.json` (opcional, máx. `8 KB`):
 }
 ```
 
-> **Recortes y siluetas irregulares:** la ventana de WenAmp es sin bordes y con transparencia real (`transparent: true`). Un Skin Pack puede poner `.player-shell { background: transparent; border: none; }` y usar un PNG transparente o `clip-path` para lograr siluetas orgánicas o asimétricas.
+> **Recortes y siluetas irregulares:** la ventana de WenVox es sin bordes y con transparencia real (`transparent: true`). Un Skin Pack puede poner `.player-shell { background: transparent; border: none; }` y usar un PNG transparente o `clip-path` para lograr siluetas orgánicas o asimétricas.
 
 ---
 
@@ -64,9 +64,9 @@ Antes de aplicar cualquier skin, el backend Rust (`src-tauri/src/security.rs` y 
      - Quedan **estrictamente bloqueadas** URLs externas (`http://`, `https://`, `//`), `data:`, `file:`, rutas absolutas, `..` (path traversal), parámetros `?`/`#` y enlaces simbólicos (*symlinks*).
      - Solo se admiten extensiones estáticas seguras: **imágenes** (`png`, `webp`, `jpg`, `jpeg`, `gif`, `svg`) y **fuentes** (`woff2`, `woff`, `ttf`, `otf`), hasta **`4 MB`** por archivo.
      - Rust reescribe cada `url(...)` válido a nuestro proxy local autenticado por sesión en `127.0.0.1` con cabeceras `X-Content-Type-Options: nosniff` y CSP `sandbox`.
-4. **Cero red externa:** WenAmp nunca carga fuentes ni imágenes desde Internet (ni Google Fonts ni CDNs).
+4. **Cero red externa:** WenVox nunca carga fuentes ni imágenes desde Internet (ni Google Fonts ni CDNs).
 
-> **Aviso de responsabilidad para la comunidad:** WenAmp aísla las skins (solo CSS e imágenes/fuentes locales estáticas) para que la aplicación no pueda ser usada como vector de ejecución de código ni rastreo. Aun así, como con cualquier archivo de terceros, **descarga skins únicamente de fuentes en las que confíes** y nunca ejecutes binarios ni scripts (`.exe`, `.bat`, `.sh`, `.ps1`) que puedan venir dentro de un ZIP ajeno.
+> **Aviso de responsabilidad para la comunidad:** WenVox aísla las skins (solo CSS e imágenes/fuentes locales estáticas) para que la aplicación no pueda ser usada como vector de ejecución de código ni rastreo. Aun así, como con cualquier archivo de terceros, **descarga skins únicamente de fuentes en las que confíes** y nunca ejecutes binarios ni scripts (`.exe`, `.bat`, `.sh`, `.ps1`) que puedan venir dentro de un ZIP ajeno.
 
 ---
 
@@ -156,7 +156,7 @@ Todas las skins se inyectan en `<style id="skin-style">` **después** de `src/st
 | Selector | Elemento |
 |---|---|
 | `.player-shell` | Marco exterior completo de la ventana (admite `background: transparent` para siluetas PNG) |
-| `.titlebar`, `.brand-name` | Barra superior y título `WENAMP` (puedes renombrarlo en tu skin ocultando texto y usando `::after`) |
+| `.titlebar`, `.brand-name` | Barra superior y título `WENVOX` (puedes renombrarlo en tu skin ocultando texto y usando `::after`) |
 | `.main-module`, `.deck`, `.eq-module`, `.playlist-section` | Los 3 módulos principales (aplica `background: var(--chassis)` si `--chassis` es degradado o imagen) |
 | `.lcd-left`, `.marquee-box`, `.spec-box` | Pantallas LCD de reloj, marquesina y `kbps`/`kHz` |
 | `.seek-slider::-webkit-slider-runnable-track`, `.seek-slider::-webkit-slider-thumb` | Carril y deslizador de progreso |
@@ -184,7 +184,7 @@ Todas las skins se inyectan en `<style id="skin-style">` **después** de `src/st
 Guárdala como `skins/mi-skin.css` (o como `skins/mi-pack/skin.css` si vas a añadir imágenes/fuentes locales en `assets/`):
 
 ```css
-/* WenAmp Skin: Mi Skin Personalizada */
+/* WenVox Skin: Mi Skin Personalizada */
 :root {
   --bg: #12101a;
   --chassis: linear-gradient(180deg, #241d36 0%, #171224 100%);
@@ -276,7 +276,7 @@ Copia y pega este prompt junto con `SKINS_GUIDE.md` en tu IA favorita y cambia l
 
 ```text
 Actúa como diseñador UI experto en reproductores retro y CSS.
-Crea una skin personalizada para WenAmp siguiendo ESTRICTAMENTE el contrato de variables y reglas de seguridad de SKINS_GUIDE.md.
+Crea una skin personalizada para WenVox siguiendo ESTRICTAMENTE el contrato de variables y reglas de seguridad de SKINS_GUIDE.md.
 
 Estilo deseado: [ESCRIBE AQUÍ TU IDEA, ej: "Game Boy Classic verde oliva", "Windows 98 gris clásico", "Frutiger Aero cristal azul", "Cyberpunk 2077 amarillo/negro", "Sony Walkman plata cepillado", "Evangelion NERV naranja/negro"].
 

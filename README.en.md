@@ -1,8 +1,8 @@
-> **Language:** [Español](README.md) | **English**
+> **Language:** [Español](README.md) | **English** · **Website:** [josewcab.github.io/WenVox](https://josewcab.github.io/WenVox/)
 
-# WenAmp
+# WenVox
 
-A lightweight, minimalist desktop audio player inspired by **Winamp 2.x** with a **NewPipe** philosophy: play YouTube, SoundCloud, Bandcamp playlists and local audio files **with no ads, no accounts, and no telemetry**.
+A lightweight, minimalist desktop audio player inspired by classic 2000s players with a **NewPipe** philosophy: play YouTube, SoundCloud, Bandcamp playlists and local audio files **without interruptions, accounts, or telemetry**.
 
 Built with **Tauri v2 (Rust)** on the backend and **pure HTML / CSS / JavaScript** (zero frontend frameworks, zero CDNs) on the frontend.
 
@@ -10,12 +10,13 @@ Built with **Tauri v2 (Rust)** on the backend and **pure HTML / CSS / JavaScript
 
 ## Key Features
 * **Classic retro aesthetics + CSS Skins & Community Skin Packs** (`skins/`): includes *Classic*, *Minimal Dark*, *Retro Amber*, and *Paper Light*. Supports both single-file `.css` skins and **folder Skin Packs** (`skins/<id>/skin.css` + local `assets/` for textures, sprites, transparent PNG cutouts, and local pixel fonts — 100% offline & sandboxed). Drop them into `skins/` and they appear live without restarting.
-* **Curated YouTube music search + terminal ghost autocomplete**: unified search/URL bar powered by a fast native Rust InnerTube engine (`SearchRanker`) prioritizing `OFFICIAL AUDIO`, ranking by clean duration & view counts, word-by-word ghost text autocomplete (`Tab` / `→` / `↑↓`) from local history, and idle auto-clear.
-* **Discover (ephemeral seed radio)**: dedicated orange tab (`DiscoverRanker`) generating curated related tracks with anti-junk filtering, canonical version deduplication, 2-track artist cooldown, progressive 2-track lookahead, and a hover `♪+` popover to copy favorites into any saved playlist.
-* **Walkman-inspired Mini-Bar mode (`272 × 52 px`)**: compact always-on-top capsule that inherits the active skin, remembers its previous window position, and includes Play/Pause, Prev/Next, animated mini-EQ, and scrolling LCD.
+* **Curated YouTube music search + terminal ghost autocomplete**: unified search/URL bar powered by a fast native Rust InnerTube engine (`SearchRanker`) prioritizing `OFFICIAL AUDIO`, ranking by clean modal duration & view counts, word-by-word ghost text autocomplete (`Tab` / `→` / `↑↓`) from local history, and idle auto-clear.
+* **Discover (Strict or Free radio + automatic clean-audio upgrade)**: dedicated orange tab (`DiscoverRanker`) that extracts statistical consensus tags (with an 11-language SEO spam filter), enforces artist cooldown, automatically upgrades Music Video recommendations to clean `- Topic` / `Official Audio` or modal-ranked lyrics in the background, and saves gems via `♪+` with a 16-bit ember animation.
+* **Native OS media keys & Bluetooth controls**: hardware keyboard/headset integration across **Windows SMTC**, **macOS Now Playing / AirPods**, and pure-Rust **Linux MPRIS2** while minimized.
+* **Walkman-inspired Mini-Bar mode (`272 × 52 px`)**: compact always-on-top capsule (`PIN` follows all macOS Spaces & fullscreen apps), inherits the active skin, remembers window position, and includes Play/Pause, Prev/Next, animated mini-EQ, and scrolling LCD.
 * **Real technical display**: 3-mode clickable LCD clock (*elapsed* / *track remaining* / *playlist remaining*, Shuffle-aware), scrolling marquee, `kbps`, `kHz`, `stereo`, and Canvas spectrum/waveform visualizer.
 * **10-band graphic equalizer (`70 Hz` – `16 kHz`)**: `PREAMP`, click-free `ON` bypass, `AUTO` soft anti-clipping limiter, live response curve, pixel-centered L/R balance, and 10 classic presets.
-* **Per-playlist file persistence & modern queue workflow**: 2-slot shared bar (skin-adaptive vertical playlist selector dropdown + reserved Discover slot), automatic individual file saving in `data/playlists/<Name>.wenamp.json` (separated from `data/settings.json`), `Ctrl+V` URL auto-load, local audio picker (`⏏`), Pointer drag-and-drop with 8-bit pixel dust, quick Jump-to-File (`JMP` / `J`), removed-video badges (`SOURCE REMOVED`) with auto-skip, and Windows Media Session support.
+* **Per-playlist file persistence & modern queue workflow**: 2-slot shared bar (skin-adaptive vertical playlist selector dropdown + reserved Discover slot), automatic individual file saving in `data/playlists/<Name>.wenvox.json` (with transparent migration from legacy `.wenamp.json`), active-track auto-scroll, `Ctrl+V` URL auto-load, local audio picker (`⏏`), Pointer drag-and-drop with 8-bit pixel dust, quick Jump-to-File (`JMP` / `J`), and removed-video badges (`SOURCE REMOVED`) with auto-skip.
 * **Built-in Official `yt-dlp` Updater**: silent startup check + 1-click update from the statusbar strictly pinned to `github.com/yt-dlp/yt-dlp` with mandatory SHA-256 verification (`SHA2-256SUMS`) and atomic rollback.
 * **Automatic multi-language UI**: detects OS language automatically (`es`, `en`, `pt`, `fr`, `de`, `it`) with manual override via right-click menu.
 * **Strict privacy & confinement**: governed by [`.gemini/GEMINI.md`](.gemini/GEMINI.md) (no browser cookies, no telemetry, loopback-only `127.0.0.1` proxy with per-session token and anti-SSRF DNS checks).
@@ -38,14 +39,14 @@ npm run dev
 # Build native bundle for your OS (NSIS on Windows, AppImage/.deb on Linux, .dmg on macOS)
 npm run build
 
-# Build self-contained portable package on Windows (dist/WenAmp/WenAmp.exe)
+# Build self-contained portable package on Windows (dist/WenVox/WenVox.exe)
 npm run build:portable
 
 # Run Rust backend security & ranking tests
 cd src-tauri && cargo test
 ```
 
-> `npm run build:portable` updates `dist/WenAmp/WenAmp.exe` and `dist/WenAmp/skins/` **without deleting** your playlists (`dist/WenAmp/data/`), local audio (`dist/WenAmp/media/`), or the already Windows-Defender-scanned `dist/WenAmp/bin/yt-dlp/`.
+> `npm run build:portable` updates `dist/WenVox/WenVox.exe` and `dist/WenVox/skins/` **without deleting** your playlists (`dist/WenVox/data/`), local audio (`dist/WenVox/media/`), or the already Windows-Defender-scanned `dist/WenVox/bin/yt-dlp/`.
 
 ### Creating or Adding Custom Skins & Skin Packs (Human or AI)
 Drop a single `.css` file or a **Skin Pack folder** (`skins/<id>/skin.css` + local `assets/` + optional `skin.json`) into `skins/` and open the skin selector — it appears live with **no restart required**.
@@ -54,23 +55,23 @@ See the complete human + AI specification in [`SKINS_GUIDE.en.md`](SKINS_GUIDE.e
 
 ---
 
-## Updating WenAmp and Its Libraries
+## Updating WenVox and Its Libraries
 
-WenAmp is decoupled so you can keep up with YouTube changes **without recompiling the executable**.
+WenVox is decoupled so you can keep up with YouTube changes **without recompiling the executable**.
 
 ### 1. Updating `yt-dlp` (whenever YouTube changes extraction)
-All YouTube / portal extraction logic lives outside `WenAmp.exe`, inside `bin/yt-dlp/`. **No Rust rebuild is needed.**
+All YouTube / portal extraction logic lives outside `WenVox.exe`, inside `bin/yt-dlp/`. **No Rust rebuild is needed.**
 
-* **Recommended (built-in official updater):** click the `yt-dlp` badge in the bottom-right statusbar (or right-click → *Update yt-dlp engine*). WenAmp downloads strictly from `github.com/yt-dlp/yt-dlp`, verifies the **SHA-256** digest against official `SHA2-256SUMS`, and hot-swaps the binary atomically without restarting.
+* **Recommended (built-in official updater):** click the `yt-dlp` badge in the bottom-right statusbar (or right-click → *Update yt-dlp engine*). WenVox downloads strictly from `github.com/yt-dlp/yt-dlp`, verifies the **SHA-256** digest against official `SHA2-256SUMS`, and hot-swaps the binary atomically without restarting.
 * **CLI self-update (`yt-dlp -U`):**
   ```powershell
   # Portable build:
-  .\dist\WenAmp\bin\yt-dlp\yt-dlp.exe -U
+  .\dist\WenVox\bin\yt-dlp\yt-dlp.exe -U
 
   # Development folder:
   .\bin\yt-dlp\yt-dlp.exe -U
   ```
-* **Manual replacement:** download the official binary from `https://github.com/yt-dlp/yt-dlp/releases` and replace it inside `bin/yt-dlp/`. Your playlists in `data/playlists/*.wenamp.json` and settings in `data/settings.json` stay untouched.
+* **Manual replacement:** download the official binary from `https://github.com/yt-dlp/yt-dlp/releases` and replace it inside `bin/yt-dlp/`. Your playlists in `data/playlists/*.wenvox.json` and settings in `data/settings.json` stay untouched.
 
 ### 2. Updating Rust & Tauri Dependencies (periodic maintenance)
 Rust crates (`tauri`, `axum`, `reqwest`, `tokio`, `serde`, `url`) are independent of YouTube changes; update them periodically for security patches:
@@ -152,20 +153,20 @@ pub struct ResolvedAudio {
 5. **Performance diagnostics**: extraction, `start`/`tail` probes, proxy TTFB, and UI timings are logged to `data/perf.log` (auto-rotated at 512 KB).
 
 ### Future-Proof YouTube Resilience & Zero-Telemetry Diagnostic Strategy
-YouTube periodically tightens anti-scraping policies (clients, PO tokens, or JS challenges). WenAmp is architected to detect and adapt quickly **without ever phoning home or collecting telemetry**:
+YouTube periodically tightens anti-scraping policies (clients, PO tokens, or JS challenges). WenVox is architected to detect and adapt quickly **without ever phoning home or collecting telemetry**:
 
 1. **Modular extraction profiles (`EXTRACTION_PROFILES` in `src-tauri/src/ytdlp.rs`)**:
    - **Primary (`fast_no_js`)**: runs `--no-js-runtimes` (~1.7 s, 128–160 kbps AAC/Opus, zero Node/Deno needed on user machines).
    - **Automatic fallback (`default_js_fallback`)**: automatically escalates to `yt-dlp`'s default clients/runtime if the primary profile fails or hits `403`.
 2. **Drop-in local JS runtime hook (`bin/js/`)**:
-   - `storage.rs` automatically detects `bin/js/deno.exe`, `bin/js/qjs.exe` (QuickJS), or `bin/js/node.exe` inside WenAmp's confined folder and passes `--js-runtimes <kind>:<path>` to `yt-dlp` during fallback.
+   - `storage.rs` automatically detects `bin/js/deno.exe`, `bin/js/qjs.exe` (QuickJS), or `bin/js/node.exe` inside WenVox's confined folder and passes `--js-runtimes <kind>:<path>` to `yt-dlp` during fallback.
    - No JS runtime is bundled today to keep the installer lean (~21 MB); if YouTube ever requires JS across all clients, simply drop `qjs.exe` or `deno.exe` into `bin/js/` and include it in `bundle.resources` without rewriting Rust code.
 3. **Policy-change alert + 1-click anonymous diagnostic**:
-   - When all profiles fail due to `403`, missing JS runtime, or YouTube verification, the backend logs `[extract.policy_alert]` to `data/perf.log` and the UI displays a localized alert with a **"Copy diagnostic"** button that copies a 100% anonymous 1-line summary (WenAmp version, `yt-dlp` version, `js` status, reason, and tried profiles — zero URLs or personal data) ready to share on GitHub Issues or Releases.
+   - When all profiles fail due to `403`, missing JS runtime, or YouTube verification, the backend logs `[extract.policy_alert]` to `data/perf.log` and the UI displays a localized alert with a **"Copy diagnostic"** button that copies a 100% anonymous 1-line summary (WenVox version, `yt-dlp` version, `js` status, reason, and tried profiles — zero URLs or personal data) ready to share on GitHub Issues or Releases.
 
 ---
 
 ## License & Disclaimer
 
 * **License:** released under the [MIT License](LICENSE) (`Copyright (c) 2026 AmaruDev`).
-* **Disclaimer:** WenAmp is an independent open-source project inspired by classic late-1990s/2000s desktop audio players. **It is not affiliated with, endorsed by, or associated with Winamp / Llama Group, YouTube / Google, or Sony.** All visual assets, icons, and source code are original.
+* **Disclaimer:** WenVox is an independent open-source project inspired by classic late-1990s/2000s desktop audio players. **It is not affiliated with, endorsed by, or associated with Winamp / Llama Group, YouTube / Google, or Sony.** All visual assets, icons, and source code are original.

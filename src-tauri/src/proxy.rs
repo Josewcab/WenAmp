@@ -26,7 +26,11 @@ use url::Url;
 const MAX_REGISTERED_STREAMS: usize = 64;
 const MAX_REDIRECTS: usize = 3;
 const HOST_CACHE_TTL: Duration = Duration::from_secs(180);
+const PROBE_HTTP_TIMEOUT: Duration = Duration::from_secs(6);
+const STREAM_HEADERS_TIMEOUT: Duration = Duration::from_secs(12);
 // YouTube IOS/adaptive streams reject open-ended `bytes=0-` with 403; bounded chunks get 206.
+// macOS uses its own dedicated range strategy in `macos_audio.rs`.
+#[cfg(not(target_os = "macos"))]
 const GOOGLEVIDEO_CHUNK_BYTES: u64 = 1024 * 1024;
 
 #[derive(Clone)]
@@ -135,10 +139,16 @@ impl ProxyState {
         url: &Url,
         headers: &[(String, String)],
     ) -> Result<(u16, Option<u64>, &'static str), String> {
-        // 1. Probe start of stream
-        let resp = fetch_with_safe_redirects(self, url, headers, Some("bytes=0-1"))
-            .await
-            .map_err(|s| format!("start HTTP {}", s.as_u16()))?;
+        // 1. Probe start of stream (bounded by PROBE_HTTP_TIMEOUT so stalled CDN nodes never hang)
+        let resp = fetch_with_safe_redirects(
+            self,
+            url,
+            headers,
+            Some("bytes=0-1"),
+            PROBE_HTTP_TIMEOUT,
+        )
+        .await
+        .map_err(|s| format!("start HTTP {}", s.as_u16()))?;
         let status = resp.status().as_u16();
         if status != 200 && status != 206 {
             return Ok((status, None, "start"));
@@ -163,9 +173,15 @@ impl ProxyState {
                 let tail_start = tot - 2;
                 let tail_end = tot - 1;
                 let tail_range = format!("bytes={}-{}", tail_start, tail_end);
-                let tail_resp = fetch_with_safe_redirects(self, url, headers, Some(&tail_range))
-                    .await
-                    .map_err(|s| format!("tail HTTP {}", s.as_u16()))?;
+                let tail_resp = fetch_with_safe_redirects(
+                    self,
+                    url,
+                    headers,
+                    Some(&tail_range),
+                    PROBE_HTTP_TIMEOUT,
+                )
+                .await
+                .map_err(|s| format!("tail HTTP {}", s.as_u16()))?;
                 let tail_status = tail_resp.status().as_u16();
                 if tail_status != 200 && tail_status != 206 {
                     return Ok((tail_status, total_len, "tail"));
@@ -280,6 +296,7 @@ async fn fetch_with_safe_redirects(
     initial_url: &Url,
     headers: &[(String, String)],
     range: Option<&str>,
+    headers_timeout: Duration,
 ) -> Result<reqwest::Response, StatusCode> {
     let mut current_url = initial_url.clone();
 
@@ -294,7 +311,12 @@ async fn fetch_with_safe_redirects(
             req = req.header(header::RANGE, r);
         }
 
-        let resp = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+        // Bound TTFB / response-header wait so dead keep-alive sockets or stalled CDN nodes
+        // fail fast with 504 instead of hanging `prepare_track` forever.
+        let resp = tokio::time::timeout(headers_timeout, req.send())
+            .await
+            .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
         if resp.status().is_redirection() {
             let loc = resp
                 .headers()
@@ -313,6 +335,16 @@ async fn fetch_with_safe_redirects(
     Err(StatusCode::BAD_GATEWAY)
 }
 
+#[cfg(target_os = "macos")]
+fn bound_googlevideo_range(
+    url: &Url,
+    range: Option<String>,
+    total_len: Option<u64>,
+) -> Option<String> {
+    crate::macos_audio::bound_googlevideo_range(url, range, total_len)
+}
+
+#[cfg(not(target_os = "macos"))]
 fn bound_googlevideo_range(url: &Url, range: Option<String>, total_len: Option<u64>) -> Option<String> {
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     if !host.ends_with(".googlevideo.com") && host != "googlevideo.com" {
@@ -373,6 +405,7 @@ async fn handle_remote_stream(
         &stream.url,
         &stream.headers,
         range.as_deref(),
+        STREAM_HEADERS_TIMEOUT,
     )
     .await
     {
@@ -445,6 +478,35 @@ async fn handle_remote_stream(
     let byte_stream = upstream
         .bytes_stream()
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e));
+
+    #[cfg(target_os = "macos")]
+    {
+        let parsed_len = upstream
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok());
+        let cr_str = upstream
+            .headers()
+            .get(header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok());
+        if crate::macos_audio::should_patch_mp4_response(
+            status.as_u16(),
+            &content_type,
+            cr_str,
+            parsed_len,
+        ) {
+            let (patched, patched_stream) =
+                crate::macos_audio::patch_mp4_byte_stream(byte_stream).await;
+            if patched {
+                state.perf.log(
+                    "proxy.macos.moov_patch",
+                    &format!("id={} patched=true len={}", id, parsed_len.unwrap_or(0)),
+                );
+            }
+            return builder.body(Body::from_stream(patched_stream)).unwrap();
+        }
+    }
 
     builder.body(Body::from_stream(byte_stream)).unwrap()
 }

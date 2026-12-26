@@ -1,4 +1,4 @@
-name: Release WenAmp (Windows, Linux & macOS)
+name: Release WenVox (Windows, Linux & macOS)
 
 on:
   push:
@@ -124,10 +124,10 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/wenamp"
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/wenvox"
         with:
           tagName: "v__VERSION__"
-          releaseName: "WenAmp v__VERSION__"
+          releaseName: "WenVox v__VERSION__"
           releaseBody: "Cross-platform release builds for Windows (Installer + Portable ZIP), Linux (AppImage / .deb), and macOS (Universal .dmg)."
           releaseDraft: true
           prerelease: false
@@ -142,18 +142,18 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $ver = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
-          $stage = Join-Path $env:RUNNER_TEMP "wenamp-portable"
-          $pRoot = Join-Path $stage "WenAmp"
+          $stage = Join-Path $env:RUNNER_TEMP "wenvox-portable"
+          $pRoot = Join-Path $stage "WenVox"
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force -Path $pRoot, (Join-Path $pRoot "data"), (Join-Path $pRoot "media"), (Join-Path $pRoot "skins"), (Join-Path $pRoot "bin\yt-dlp") | Out-Null
 
-          Copy-Item "src-tauri\target\release\wenamp.exe" (Join-Path $pRoot "WenAmp.exe") -Force
+          Copy-Item "src-tauri\target\release\wenvox.exe" (Join-Path $pRoot "WenVox.exe") -Force
           Set-Content -Path (Join-Path $pRoot "portable.txt") -Value "Portable mode enabled: data/ and media/ stay inside this folder." -Encoding UTF8
           Copy-Item "skins\*.css" (Join-Path $pRoot "skins\") -Force
           Copy-Item "SKINS_GUIDE.md", "SKINS_GUIDE.en.md" (Join-Path $pRoot "skins\") -Force
           Copy-Item "bin\yt-dlp\yt-dlp.exe" (Join-Path $pRoot "bin\yt-dlp\yt-dlp.exe") -Force
 
-          $zipName = "WenAmp_${ver}_x64-portable.zip"
+          $zipName = "WenVox_${ver}_x64-portable.zip"
           $zipPath = Join-Path $env:RUNNER_TEMP $zipName
           if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
           Compress-Archive -Path $pRoot -DestinationPath $zipPath -CompressionLevel Optimal

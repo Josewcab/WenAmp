@@ -97,7 +97,7 @@ fn build_official_client() -> Result<reqwest::Client, String> {
         .redirect(redirect_policy)
         .timeout(HTTP_TIMEOUT)
         .connect_timeout(Duration::from_secs(12))
-        .user_agent(format!("WenAmp/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("WenVox/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("No se pudo iniciar cliente HTTP seguro: {}", e))
 }
