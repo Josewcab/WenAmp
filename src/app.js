@@ -208,12 +208,14 @@
     ghostCandidates: [],
     ghostIdx: 0,
     discoverPool: [],
+    discoverPoolStale: false,
     discoverFeeding: false,
     discoverSearchSeq: 0,
     discoverStrict: true,
     discoverTags: [],
     discoverTagsLoading: false,
     discoverTagSeq: 0,
+    discoverSessionSeq: 0,
     discoverTagsPopoverOpen: false,
     discoverPeerCursor: 0,
     discoverLikedTrackIds: [],
@@ -4488,6 +4490,7 @@
       state.discoverTags = [];
       state.discoverTagsLoading = false;
       state.discoverTagSeq++;
+      state.discoverSessionSeq++;
       state.discoverPeerCursor = 0;
       state.discoverLikedTrackIds = [];
       state.discoverSkippedArtists = [];
@@ -4889,8 +4892,14 @@
           }
         }
         state.discoverTags = merged;
-        // Refresh remaining queued pool on next top-up so it benefits from consensus tags
-        state.discoverPool = [];
+        // Refresh remaining queued pool on next top-up so it benefits from consensus tags,
+        // without wiping the pool mid-flight while `feedDiscoverTracks` is resolving the initial pair!
+        if (state.discoverFeeding) {
+          state.discoverPoolStale = true;
+        } else {
+          state.discoverPool = [];
+          state.discoverPoolStale = false;
+        }
         scheduleSave();
       }
     } catch (_) {
@@ -5086,7 +5095,7 @@
     let prevDidLookup = false;
 
     while (added < wantedCount && state.discoverPool.length > 0) {
-      if (sessionSeq !== state.discoverTagSeq) break;
+      if (sessionSeq !== state.discoverSessionSeq) break;
       const next = state.discoverPool.shift();
       if (!next || !next.target) continue;
       const origKey = canonicalTrackKey(next.source || "remote", next.target);
@@ -5101,7 +5110,7 @@
       // Gentle pacing between consecutive clean-audio lookups so YouTube never sees bursts
       if (prevDidLookup && !next.is_official_audio) {
         await new Promise((r) => setTimeout(r, 250));
-        if (sessionSeq !== state.discoverTagSeq) break;
+        if (sessionSeq !== state.discoverSessionSeq) break;
       }
 
       const resolved = await resolveCleanDiscoverCandidate(next);
@@ -5112,7 +5121,7 @@
         continue;
       }
 
-      if (sessionSeq !== state.discoverTagSeq) break;
+      if (sessionSeq !== state.discoverSessionSeq) break;
       const livePl = state.playlists.find((p) => p.id === plId && p.isDiscover);
       if (!livePl) break;
 
@@ -5166,11 +5175,11 @@
 
   async function feedDiscoverTracks(pl, seedTrack, wantedCount = 2) {
     if (!invoke || !pl || !seedTrack || state.discoverFeeding) return;
-    const sessionSeq = state.discoverTagSeq;
+    const sessionSeq = state.discoverSessionSeq;
     state.discoverFeeding = true;
     try {
       const alreadyAdded = await appendFromDiscoverPool(pl, wantedCount, sessionSeq);
-      if (sessionSeq !== state.discoverTagSeq) return;
+      if (sessionSeq !== state.discoverSessionSeq) return;
       const stillNeeded = wantedCount - alreadyAdded;
       if (stillNeeded <= 0) return;
 
@@ -5283,7 +5292,7 @@
         }
       }
 
-      if (sessionSeq !== state.discoverTagSeq) return;
+      if (sessionSeq !== state.discoverSessionSeq) return;
       // Ensure this Discover playlist is still the active Discover instance
       const currentDiscover = state.playlists.find((p) => p.id === pl.id && p.isDiscover);
       if (!currentDiscover) return;
@@ -5291,7 +5300,7 @@
       if (Array.isArray(items) && items.length > 0) {
         state.discoverPool.push(...items);
         const addedNow = await appendFromDiscoverPool(currentDiscover, stillNeeded, sessionSeq);
-        if (sessionSeq !== state.discoverTagSeq) return;
+        if (sessionSeq !== state.discoverSessionSeq) return;
         if (addedNow > 0) {
           setStatus(
             t("status.discover_added", { count: alreadyAdded + addedNow }),
@@ -5304,8 +5313,12 @@
     } catch (_) {
       // Non-fatal: seed track keeps playing cleanly
     } finally {
-      if (sessionSeq === state.discoverTagSeq) {
+      if (sessionSeq === state.discoverSessionSeq) {
         state.discoverFeeding = false;
+        if (state.discoverPoolStale) {
+          state.discoverPool = [];
+          state.discoverPoolStale = false;
+        }
       }
     }
   }
@@ -5328,10 +5341,12 @@
   function startDiscoverSession(seedTrack) {
     if (!seedTrack || !seedTrack.target) return;
     state.discoverPool = [];
+    state.discoverPoolStale = false;
     state.discoverFeeding = false;
     state.discoverTags = [];
     state.discoverTagsLoading = false;
     state.discoverTagSeq++;
+    state.discoverSessionSeq++;
     state.discoverPeerCursor = 0;
     state.discoverLikedTrackIds = [];
     state.discoverSkippedArtists = [];
