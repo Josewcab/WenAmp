@@ -93,9 +93,10 @@ struct MbArtistLookupPayload {
     tags: Vec<MbTag>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum MbFetchErr {
-    RateLimited,
+    RateLimited(u16, String),
+    HttpStatus(u16),
     Failed(&'static str),
 }
 
@@ -639,7 +640,7 @@ fn build_mb_client() -> Option<reqwest::Client> {
 
 fn mb_user_agent() -> String {
     format!(
-        "WenVox/{} (https://github.com/Josewcab/WenVox)",
+        "WenVox/{} ( https://github.com/Josewcab/WenVox )",
         env!("CARGO_PKG_VERSION")
     )
 }
@@ -670,10 +671,26 @@ async fn mb_get_json(
 
     let status = resp.status().as_u16();
     if status == 429 || status == 503 {
-        return Err(MbFetchErr::RateLimited);
+        let mut snippet = String::new();
+        if let Ok(Ok(Some(chunk))) =
+            tokio::time::timeout(Duration::from_secs(1), resp.chunk()).await
+        {
+            let slice = &chunk[..chunk.len().min(256)];
+            snippet = String::from_utf8_lossy(slice)
+                .chars()
+                .map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { ' ' })
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if snippet.len() > 120 {
+                snippet.truncate(120);
+            }
+        }
+        return Err(MbFetchErr::RateLimited(status, snippet));
     }
     if !resp.status().is_success() {
-        return Err(MbFetchErr::Failed("non_2xx"));
+        return Err(MbFetchErr::HttpStatus(status));
     }
     let ct = resp
         .headers()
@@ -797,6 +814,12 @@ async fn query_recording_then_artist_tags(
 // Public entry points: Phase 1 (Quick) & Phase 3 (Deep background refinement)
 // ---------------------------------------------------------------------------
 
+/// Result of a Phase 1 quick MusicBrainz lookup.
+pub struct QuickTagResult {
+    pub tags: Vec<String>,
+    pub rate_limited: bool,
+}
+
 /// Phase 1: single fast MusicBrainz lookup using the most obvious artist candidate.
 /// Never blocks waiting for retries — on miss/error, caller falls back to YouTube immediately.
 pub async fn fetch_quick_genre_tags(
@@ -805,14 +828,14 @@ pub async fn fetch_quick_genre_tags(
     max_tags: usize,
     proxy: &ProxyState,
     perf: &PerfLogger,
-) -> Vec<String> {
+) -> QuickTagResult {
     let t0 = Instant::now();
     let Some(artist) = extract_quick_artist_candidate(seed_title, seed_artist) else {
         perf.log("mb.quick", "miss=no_obvious_artist");
-        return Vec::new();
+        return QuickTagResult { tags: Vec::new(), rate_limited: false };
     };
     let Some(client) = build_mb_client() else {
-        return Vec::new();
+        return QuickTagResult { tags: Vec::new(), rate_limited: false };
     };
     let ua = mb_user_agent();
     match query_artist_tags(&client, &ua, &artist, seed_title, max_tags, proxy).await {
@@ -826,47 +849,79 @@ pub async fn fetch_quick_genre_tags(
                     t0.elapsed().as_millis()
                 ),
             );
-            tags
+            QuickTagResult { tags, rate_limited: false }
         }
         Ok(_) => {
             perf.log(
                 "mb.quick",
                 &format!("hit=false q={} ms={}", artist, t0.elapsed().as_millis()),
             );
-            Vec::new()
+            QuickTagResult { tags: Vec::new(), rate_limited: false }
+        }
+        Err(MbFetchErr::RateLimited(code, msg)) => {
+            perf.log(
+                "mb.quick",
+                &format!(
+                    "rate_limited status={} q={} ms={} body={}",
+                    code,
+                    artist,
+                    t0.elapsed().as_millis(),
+                    msg
+                ),
+            );
+            QuickTagResult { tags: Vec::new(), rate_limited: true }
         }
         Err(err) => {
             perf.log(
                 "mb.quick",
                 &format!("err={:?} q={} ms={}", err, artist, t0.elapsed().as_millis()),
             );
-            Vec::new()
+            QuickTagResult { tags: Vec::new(), rate_limited: false }
         }
     }
 }
 
+/// Result of a deep MusicBrainz background refinement pass.
+pub struct DeepTagResult {
+    pub tags: Vec<String>,
+    pub rate_limited: bool,
+}
+
 /// Phase 3: silent background refinement run only when Phase 1 missed.
-/// Paces requests at 1.1s (MusicBrainz 1 req/s policy), stops immediately on hit or rate-limit.
+/// When `include_quick` is true (used for Discover tracks #2 and #3), tries the obvious
+/// artist first + 1 alternative + `/recording` (3 attempts max, paced at 1.1s).
+/// Stops immediately on first hit or rate-limit (`429`/`503`).
 pub async fn fetch_deep_genre_tags(
     seed_title: &str,
     seed_artist: &str,
+    include_quick: bool,
     max_tags: usize,
     proxy: &ProxyState,
     perf: &PerfLogger,
-) -> Vec<String> {
+) -> DeepTagResult {
     let t0 = Instant::now();
     let Some(client) = build_mb_client() else {
-        return Vec::new();
+        return DeepTagResult { tags: Vec::new(), rate_limited: false };
     };
     let ua = mb_user_agent();
-    let quick_tried = extract_quick_artist_candidate(seed_title, seed_artist);
-    let deep_candidates =
-        extract_deep_artist_candidates(seed_title, seed_artist, quick_tried.as_deref());
+    let quick_cand = extract_quick_artist_candidate(seed_title, seed_artist);
+    let mut artist_candidates: Vec<String> = Vec::with_capacity(2);
+    if include_quick {
+        if let Some(q) = quick_cand.clone() {
+            artist_candidates.push(q);
+        }
+    }
+    for alt in extract_deep_artist_candidates(seed_title, seed_artist, quick_cand.as_deref()) {
+        if artist_candidates.len() >= 2 {
+            break;
+        }
+        artist_candidates.push(alt);
+    }
 
-    // Initial pause so we never collide with the Phase 1 request sent moments earlier
+    // Initial pause so we never collide with a previous MusicBrainz request
     tokio::time::sleep(MB_RATE_LIMIT_GAP).await;
 
-    for (idx, artist) in deep_candidates.iter().enumerate() {
+    for (idx, artist) in artist_candidates.iter().enumerate() {
         if idx > 0 {
             tokio::time::sleep(MB_RATE_LIMIT_GAP).await;
         }
@@ -875,23 +930,32 @@ pub async fn fetch_deep_genre_tags(
                 perf.log(
                     "mb.deep",
                     &format!(
-                        "mode=artist q={} tags={} ms={}",
+                        "mode=artist quick={} q={} tags={} ms={}",
+                        include_quick,
                         artist,
                         tags.join(","),
                         t0.elapsed().as_millis()
                     ),
                 );
-                return tags;
+                return DeepTagResult { tags, rate_limited: false };
             }
-            Err(MbFetchErr::RateLimited) => {
-                perf.log("mb.deep", &format!("rate_limited ms={}", t0.elapsed().as_millis()));
-                return Vec::new();
+            Err(MbFetchErr::RateLimited(code, msg)) => {
+                perf.log(
+                    "mb.deep",
+                    &format!(
+                        "rate_limited status={} ms={} body={}",
+                        code,
+                        t0.elapsed().as_millis(),
+                        msg
+                    ),
+                );
+                return DeepTagResult { tags: Vec::new(), rate_limited: true };
             }
             _ => {}
         }
     }
 
-    if !deep_candidates.is_empty() {
+    if !artist_candidates.is_empty() {
         tokio::time::sleep(MB_RATE_LIMIT_GAP).await;
     }
     match query_recording_then_artist_tags(
@@ -908,24 +972,40 @@ pub async fn fetch_deep_genre_tags(
             perf.log(
                 "mb.deep",
                 &format!(
-                    "mode=recording resolved={} tags={} ms={}",
+                    "mode=recording quick={} resolved={} tags={} ms={}",
+                    include_quick,
                     resolved,
                     tags.join(","),
                     t0.elapsed().as_millis()
                 ),
             );
-            tags
+            DeepTagResult { tags, rate_limited: false }
+        }
+        Err(MbFetchErr::RateLimited(code, msg)) => {
+            perf.log(
+                "mb.deep",
+                &format!(
+                    "rate_limited status={} ms={} body={}",
+                    code,
+                    t0.elapsed().as_millis(),
+                    msg
+                ),
+            );
+            DeepTagResult { tags: Vec::new(), rate_limited: true }
         }
         Ok(_) => {
-            perf.log("mb.deep", &format!("miss ms={}", t0.elapsed().as_millis()));
-            Vec::new()
+            perf.log(
+                "mb.deep",
+                &format!("miss quick={} ms={}", include_quick, t0.elapsed().as_millis()),
+            );
+            DeepTagResult { tags: Vec::new(), rate_limited: false }
         }
         Err(err) => {
             perf.log(
                 "mb.deep",
-                &format!("err={:?} ms={}", err, t0.elapsed().as_millis()),
+                &format!("err={:?} quick={} ms={}", err, include_quick, t0.elapsed().as_millis()),
             );
-            Vec::new()
+            DeepTagResult { tags: Vec::new(), rate_limited: false }
         }
     }
 }

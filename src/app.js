@@ -4851,6 +4851,18 @@
     }
   }
 
+  let discoverTagsSwapTimer = null;
+
+  function cancelDiscoverTagsSwap() {
+    if (discoverTagsSwapTimer) {
+      clearTimeout(discoverTagsSwapTimer);
+      discoverTagsSwapTimer = null;
+    }
+    if (el.discoverTagsWrap) {
+      el.discoverTagsWrap.classList.remove("is-swapping");
+    }
+  }
+
   function addDiscoverTag(raw) {
     const clean = String(raw || "")
       .trim()
@@ -4860,6 +4872,7 @@
     if (clean.length < 2) return;
     if (state.discoverTags.length >= 8) return;
     if (state.discoverTags.includes(clean)) return;
+    cancelDiscoverTagsSwap();
     state.discoverManualTags.add(clean);
     state.discoverDismissedTags.delete(clean);
     state.discoverTags.push(clean);
@@ -4872,6 +4885,7 @@
     const before = state.discoverTags.length;
     state.discoverTags = state.discoverTags.filter((item) => item !== tag);
     if (state.discoverTags.length !== before) {
+      cancelDiscoverTagsSwap();
       state.discoverManualTags.delete(tag);
       state.discoverDismissedTags.add(tag);
       state.discoverPool = [];
@@ -4880,7 +4894,7 @@
     }
   }
 
-  function applyAutoDiscoverTags(incomingTags, replaceAuto) {
+  function applyAutoDiscoverTags(incomingTags, replaceAuto, smoothSwap = false) {
     const cleanIncoming = [];
     for (const tg of incomingTags || []) {
       const clean = String(tg || "").trim().toLowerCase();
@@ -4894,6 +4908,7 @@
     }
     if (cleanIncoming.length === 0) return false;
 
+    const hadVisibleTags = state.discoverTags.length > 0;
     const base = replaceAuto
       ? state.discoverTags.filter((tg) => state.discoverManualTags.has(tg))
       : [...state.discoverTags];
@@ -4915,26 +4930,78 @@
       state.discoverPool = [];
       state.discoverPoolStale = false;
     }
-    renderDiscoverBar();
     scheduleSave();
+
+    if (smoothSwap && hadVisibleTags && el.discoverTagsWrap) {
+      const swapSeq = state.discoverTagSeq;
+      cancelDiscoverTagsSwap();
+      el.discoverTagsWrap.classList.add("is-swapping");
+      discoverTagsSwapTimer = setTimeout(() => {
+        discoverTagsSwapTimer = null;
+        if (swapSeq !== state.discoverTagSeq) {
+          el.discoverTagsWrap?.classList.remove("is-swapping");
+          return;
+        }
+        renderDiscoverBar();
+        requestAnimationFrame(() => {
+          el.discoverTagsWrap?.classList.remove("is-swapping");
+        });
+      }, 260);
+    } else {
+      cancelDiscoverTagsSwap();
+      renderDiscoverBar();
+    }
     return true;
+  }
+
+  async function invokeRefineTagsOnce(track, includeQuick) {
+    const res = await invoke("refine_discover_tags", {
+      seedTitle: String(track?.title || ""),
+      seedArtist: String(track?.artist || ""),
+      includeQuick: Boolean(includeQuick),
+    });
+    const tags = Array.isArray(res) ? res : Array.isArray(res?.tags) ? res.tags : [];
+    const rateLimited = Boolean(res && res.rate_limited);
+    return { tags, rateLimited };
   }
 
   async function refineDiscoverTagsInBackground(seedTrack, mySeq) {
     if (!invoke || !seedTrack) return;
     try {
-      const refined = await invoke("refine_discover_tags", {
-        seedTitle: String(seedTrack.title || ""),
-        seedArtist: String(seedTrack.artist || ""),
-      });
+      // 1. Deep refinement for track #1 (seed, skipping quick since Phase 1 already tried it)
+      const first = await invokeRefineTagsOnce(seedTrack, false);
+      if (mySeq !== state.discoverTagSeq || first.rateLimited) return;
+      if (first.tags.length > 0) {
+        applyAutoDiscoverTags(first.tags, first.tags.length >= 2, true);
+        return;
+      }
+
+      // 2. If track #1 still missed, probe Discover tracks #2 and #3 sequentially (up to 3 attempts each)
+      for (let wait = 0; wait < 10; wait++) {
+        if (mySeq !== state.discoverTagSeq) return;
+        const discPl = state.playlists.find(
+          (p) => p.isDiscover || p.id === DISCOVER_PLAYLIST_ID
+        );
+        if ((discPl?.tracks?.length || 0) >= 3 || !state.discoverFeeding) break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
       if (mySeq !== state.discoverTagSeq) return;
-      if (Array.isArray(refined) && refined.length > 0) {
-        // >= 2 curated MusicBrainz genres: replace noisy YouTube auto-tags;
-        // 1 genre: enrich existing YouTube tags without wiping them (0 tags: no-op).
-        applyAutoDiscoverTags(refined, refined.length >= 2);
+
+      const discPl = state.playlists.find(
+        (p) => p.isDiscover || p.id === DISCOVER_PLAYLIST_ID
+      );
+      const followUps = (discPl?.tracks || []).slice(1, 3);
+      for (const probeTrack of followUps) {
+        if (mySeq !== state.discoverTagSeq) return;
+        const attempt = await invokeRefineTagsOnce(probeTrack, true);
+        if (mySeq !== state.discoverTagSeq || attempt.rateLimited) return;
+        if (attempt.tags.length > 0) {
+          applyAutoDiscoverTags(attempt.tags, attempt.tags.length >= 2, true);
+          return;
+        }
       }
     } catch (_) {
-      // Silent no-op: Phase 2 YouTube tags remain active
+      // Silent no-op: Phase 2 YouTube tags remain active untouched
     }
   }
 
@@ -4955,10 +5022,11 @@
       if (mySeq !== state.discoverTagSeq) return;
       const tags = Array.isArray(res) ? res : Array.isArray(res?.tags) ? res.tags : [];
       const source = typeof res?.source === "string" ? res.source : "youtube";
+      const rateLimited = Boolean(res && res.rate_limited);
       if (tags.length > 0) {
         applyAutoDiscoverTags(tags, false);
       }
-      shouldRefine = source !== "musicbrainz";
+      shouldRefine = source !== "musicbrainz" && !rateLimited;
     } catch (_) {
       // Non-fatal: Discover continues cleanly even without tags
     } finally {
@@ -5431,6 +5499,7 @@
     state.discoverManualTags = new Set();
     state.discoverDismissedTags = new Set();
     state.discoverTagsLoading = false;
+    cancelDiscoverTagsSwap();
     state.discoverTagSeq++;
     state.discoverSessionSeq++;
     state.discoverPeerCursor = 0;

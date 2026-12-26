@@ -325,6 +325,7 @@ fn cancel_search(state: State<'_, AppState>) {
 struct DiscoverTagResult {
     tags: Vec<String>,
     source: String,
+    rate_limited: bool,
 }
 
 #[tauri::command]
@@ -343,15 +344,16 @@ async fn extract_discover_tags(
         &state.perf,
     )
     .await;
-    if mb_quick.len() >= 2 {
+    if mb_quick.tags.len() >= 2 {
         return Ok(DiscoverTagResult {
-            tags: mb_quick,
+            tags: mb_quick.tags,
             source: "musicbrainz".to_string(),
+            rate_limited: false,
         });
     }
 
     // Phase 2: immediate fallback to YouTube consensus tags so Discover never waits
-    let mut tags = mb_quick;
+    let mut tags = mb_quick.tags;
     let yt_tags = youtube::extract_seed_consensus_tags(
         &seed_video_id,
         &seed_title,
@@ -371,7 +373,14 @@ async fn extract_discover_tags(
     Ok(DiscoverTagResult {
         tags,
         source: "youtube".to_string(),
+        rate_limited: mb_quick.rate_limited,
     })
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct RefineDiscoverTagsResult {
+    tags: Vec<String>,
+    rate_limited: bool,
 }
 
 #[tauri::command]
@@ -379,16 +388,22 @@ async fn refine_discover_tags(
     state: State<'_, AppState>,
     seed_title: String,
     seed_artist: String,
-) -> Result<Vec<String>, String> {
+    include_quick: Option<bool>,
+) -> Result<RefineDiscoverTagsResult, String> {
     // Phase 3: silent background refinement when Phase 1 missed (paced at 1.1s)
-    Ok(musicbrainz::fetch_deep_genre_tags(
+    let res = musicbrainz::fetch_deep_genre_tags(
         &seed_title,
         &seed_artist,
+        include_quick.unwrap_or(false),
         5,
         &state.proxy,
         &state.perf,
     )
-    .await)
+    .await;
+    Ok(RefineDiscoverTagsResult {
+        tags: res.tags,
+        rate_limited: res.rate_limited,
+    })
 }
 
 #[tauri::command]

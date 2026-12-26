@@ -255,6 +255,25 @@ impl DiscoverRanker {
                 | "vevo"
                 | "records"
                 | "entertainment"
+                | "s.l"
+                | "s.l."
+                | "s.a"
+                | "s.a."
+                | "s.r.l"
+                | "llc"
+                | "inc"
+                | "ltd"
+                | "gmbh"
+                | "corp"
+                | "universal music"
+                | "universal music spain"
+                | "sony music"
+                | "warner music"
+                | "columbia records"
+                | "atlantic records"
+                | "emi"
+                | "bmg"
+                | "polygram"
                 | "youtube"
                 | "youtube music"
                 | "spotify"
@@ -598,9 +617,10 @@ impl DiscoverRanker {
                 if !(2..=28).contains(&char_len) {
                     continue;
                 }
-                // Drop 2-letter ASCII abbreviations / ISO country codes (e.g. "id", "en", "es", "tv", "op")
-                // while keeping 3+ char ASCII genres ("pop", "r&b", "80s", "ska") and 2-char CJK words.
-                if char_len == 2 && norm.is_ascii() && norm.chars().all(|c| c.is_ascii_alphabetic()) {
+                // Drop 2-letter ASCII abbreviations / dotted corporate initials ("id", "en", "s.l", "s.a", "tv")
+                // while keeping 3+ char ASCII genres ("pop", "80s", "ska"), "r&b", and 2-char CJK words.
+                let alnum_count = norm.chars().filter(|c| c.is_alphanumeric()).count();
+                if norm.is_ascii() && alnum_count <= 2 && !norm.contains('&') {
                     continue;
                 }
                 if norm.split_whitespace().count() > 3 {
