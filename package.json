@@ -7,7 +7,8 @@
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
-    "build:portable": "powershell -ExecutionPolicy Bypass -File scripts/build-portable.ps1"
+    "build:portable": "powershell -ExecutionPolicy Bypass -File scripts/build-portable.ps1",
+    "update:logo": "powershell -ExecutionPolicy Bypass -File scripts/update-logo.ps1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.5.0"

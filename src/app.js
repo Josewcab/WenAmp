@@ -4995,28 +4995,41 @@
     }
   }
 
-  function canonicalDiscoverTitleKey(rawTitle) {
+  function canonicalDiscoverTokenSet(rawTitle) {
     const noise = new Set([
       "official", "oficial", "mv", "music", "video", "videoclip", "visualizer", "visualiser",
-      "debut", "audio", "lyric", "lyrics", "letra", "letras", "choreography", "performance",
-      "dance", "practice", "ver", "version", "versión", "hd", "hq", "4k", "live", "teaser",
-      "clip", "short", "full", "sub", "subs", "espanol", "español", "spanish", "english",
-      "feat", "ft", "featuring", "prod", "remastered", "remaster", "the", "a", "an", "el",
-      "la", "los", "las", "de", "del", "of", "by", "x", "y", "and",
+      "debut", "audio", "lyric", "lyrics", "letra", "letras", "lirik", "terjemahan", "paroles",
+      "testo", "testi", "songtext", "traduccion", "traducción", "traducao", "tradução",
+      "legendado", "acoustic", "acustico", "acústico", "unplugged", "session", "sessions",
+      "choreography", "performance", "dance", "practice", "ver", "version", "versión", "hd",
+      "hq", "4k", "live", "teaser", "clip", "short", "full", "sub", "subs", "espanol", "español",
+      "spanish", "english", "feat", "ft", "featuring", "prod", "remastered", "remaster", "the",
+      "a", "an", "el", "la", "los", "las", "de", "del", "of", "by", "x", "y", "and",
     ]);
     const tokens = String(rawTitle || "")
       .toLowerCase()
       .match(/[a-z0-9\u00c0-\u024f]+%?/g) || [];
-    const kept = [];
+    const set = new Set();
     for (const tok of tokens) {
       const bare = tok.replace(/%+$/, "");
       if (!bare) continue;
       const hasDigit = /\d/.test(bare);
       if (!hasDigit && bare.length < 2) continue;
       if (noise.has(bare)) continue;
-      kept.push(tok);
+      set.add(tok);
     }
-    return [...new Set(kept)].sort().join(" ");
+    return set;
+  }
+
+  function areDuplicateDiscoverTokenSets(setA, setB) {
+    if (!setA || !setB || setA.size === 0 || setB.size === 0) return false;
+    let inter = 0;
+    for (const tok of setA) {
+      if (setB.has(tok)) inter++;
+    }
+    if (inter === setA.size && inter === setB.size) return true;
+    const minLen = Math.min(setA.size, setB.size);
+    return minLen >= 3 && inter === minLen;
   }
 
   function getDiscoverMixSeedId(track) {
@@ -5028,14 +5041,14 @@
 
   async function resolveCleanDiscoverCandidate(candidate) {
     if (!invoke || !candidate || !candidate.target) {
-      return { item: candidate, didLookup: false, mixSeedId: null };
+      return { item: candidate, didLookup: false, mixSeedId: null, rejectedKaraoke: false };
     }
     if (candidate.is_official_audio) {
-      return { item: candidate, didLookup: false, mixSeedId: null };
+      return { item: candidate, didLookup: false, mixSeedId: null, rejectedKaraoke: false };
     }
     const origVid = extractYoutubeVideoId(candidate.target) || candidate.id;
     if (!origVid) {
-      return { item: candidate, didLookup: false, mixSeedId: null };
+      return { item: candidate, didLookup: false, mixSeedId: null, rejectedKaraoke: false };
     }
     try {
       const res = await invoke("resolve_clean_audio_track", {
@@ -5045,16 +5058,20 @@
         duration: Number.isFinite(candidate.duration) ? candidate.duration : null,
         isOfficialAudio: false,
       });
+      if (res && res.rejected_karaoke) {
+        return { item: null, didLookup: true, mixSeedId: null, rejectedKaraoke: true };
+      }
       if (res && res.upgraded && res.item && res.item.target) {
         return {
           item: res.item,
           didLookup: true,
           mixSeedId: res.keep_original_mix_seed ? origVid : null,
+          rejectedKaraoke: false,
         };
       }
-      return { item: candidate, didLookup: true, mixSeedId: null };
+      return { item: candidate, didLookup: true, mixSeedId: null, rejectedKaraoke: false };
     } catch (_) {
-      return { item: candidate, didLookup: true, mixSeedId: null };
+      return { item: candidate, didLookup: true, mixSeedId: null, rejectedKaraoke: false };
     }
   }
 
@@ -5062,9 +5079,9 @@
     if (!pl || wantedCount <= 0 || state.discoverPool.length === 0) return 0;
     const plId = pl.id;
     const existingKeys = new Set(pl.tracks.map((tr) => canonicalTrackKey(tr.source, tr.target)));
-    const existingTitleKeys = new Set(
-      pl.tracks.map((tr) => canonicalDiscoverTitleKey(tr.title)).filter(Boolean)
-    );
+    const existingTokenSets = pl.tracks
+      .map((tr) => canonicalDiscoverTokenSet(tr.title))
+      .filter((s) => s.size > 0);
     let added = 0;
     let prevDidLookup = false;
 
@@ -5073,8 +5090,13 @@
       const next = state.discoverPool.shift();
       if (!next || !next.target) continue;
       const origKey = canonicalTrackKey(next.source || "remote", next.target);
-      const tKey = canonicalDiscoverTitleKey(next.title);
-      if (existingKeys.has(origKey) || (tKey && existingTitleKeys.has(tKey))) continue;
+      const tSet = canonicalDiscoverTokenSet(next.title);
+      if (
+        existingKeys.has(origKey) ||
+        (tSet.size > 0 && existingTokenSets.some((ex) => areDuplicateDiscoverTokenSets(tSet, ex)))
+      ) {
+        continue;
+      }
 
       // Gentle pacing between consecutive clean-audio lookups so YouTube never sees bursts
       if (prevDidLookup && !next.is_official_audio) {
@@ -5084,6 +5106,11 @@
 
       const resolved = await resolveCleanDiscoverCandidate(next);
       prevDidLookup = resolved.didLookup;
+
+      if (resolved.rejectedKaraoke) {
+        existingKeys.add(origKey);
+        continue;
+      }
 
       if (sessionSeq !== state.discoverTagSeq) break;
       const livePl = state.playlists.find((p) => p.id === plId && p.isDiscover);
@@ -5096,7 +5123,9 @@
 
       existingKeys.add(origKey);
       existingKeys.add(chosenKey);
-      if (tKey) existingTitleKeys.add(tKey);
+      if (tSet.size > 0) existingTokenSets.push(tSet);
+      const chosenTSet = canonicalDiscoverTokenSet(chosen.title);
+      if (chosenTSet.size > 0) existingTokenSets.push(chosenTSet);
 
       const chosenVid = extractYoutubeVideoId(chosen.target) || chosen.id;
       if (chosen === finalItem && resolved.mixSeedId && chosenVid && chosenVid !== resolved.mixSeedId) {

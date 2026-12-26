@@ -39,6 +39,7 @@ pub struct CleanAudioResolution {
     pub item: SearchResultItem,
     pub upgraded: bool,
     pub keep_original_mix_seed: bool,
+    pub rejected_karaoke: bool,
     pub reason: String,
 }
 
@@ -1318,6 +1319,29 @@ fn looks_spanish_music_query(query: &str) -> bool {
         .any(|w| ES_WORDS.contains(&w))
 }
 
+fn sample_has_karaoke_metadata(sample: &TagSample) -> bool {
+    const KARAOKE_MARKERS: &[&str] = &[
+        "karaoke",
+        "backing track",
+        "no vocals",
+        "no vocal",
+        "minus one",
+        "off vocal",
+        "sing along",
+        "instrumental version",
+        "karafun",
+        "sing king",
+    ];
+    let ch_low = sample.channel.to_lowercase();
+    if KARAOKE_MARKERS.iter().any(|m| ch_low.contains(m)) {
+        return true;
+    }
+    sample.keywords.iter().any(|kw| {
+        let low = kw.to_lowercase();
+        KARAOKE_MARKERS.iter().any(|m| low.contains(m))
+    })
+}
+
 /// Paced background lookup that upgrades a Discover-recommended video (commonly an Official Music
 /// Video with long intros/outros) into a clean audio version:
 ///   1) Official `- Topic` / `Official Audio` (stops after 1 call if found!)
@@ -1385,6 +1409,7 @@ pub async fn resolve_clean_audio_version(
             item: choice.item,
             upgraded: true,
             keep_original_mix_seed: false,
+            rejected_karaoke: false,
             reason: "official_audio".to_string(),
         });
     }
@@ -1432,8 +1457,44 @@ pub async fn resolve_clean_audio_version(
             item: choice.item,
             upgraded: true,
             keep_original_mix_seed: keep_mix_seed,
+            rejected_karaoke: false,
             reason: reason_str.to_string(),
         });
+    }
+
+    // Metadata safety net: if we are keeping a non-Topic upload as-is, inspect its YouTube
+    // videoDetails keywords to catch disguised karaoke tracks whose title only says "(Lyrics)"/"(Lirik)".
+    if let Ok(player_url) = Url::parse(INNERTUBE_PLAYER_URL) {
+        if proxy.verify_host_public(&player_url).await.is_ok() {
+            if let Some(sample) = fetch_player_tag_sample(orig_id, proxy).await {
+                if sample_has_karaoke_metadata(&sample) {
+                    perf.log(
+                        "yt.native.discover_clean",
+                        &format!(
+                            "orig={} rejected=metadata_karaoke ms={}",
+                            orig_id,
+                            t0.elapsed().as_millis()
+                        ),
+                    );
+                    return Some(CleanAudioResolution {
+                        item: SearchResultItem {
+                            id: orig_id.to_string(),
+                            title: title.to_string(),
+                            artist: artist.to_string(),
+                            duration,
+                            source: "remote".to_string(),
+                            target: format!("https://www.youtube.com/watch?v={}", orig_id),
+                            is_official_audio: false,
+                            is_live: false,
+                        },
+                        upgraded: false,
+                        keep_original_mix_seed: false,
+                        rejected_karaoke: true,
+                        reason: "metadata_karaoke".to_string(),
+                    });
+                }
+            }
+        }
     }
 
     perf.log(

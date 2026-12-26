@@ -49,6 +49,13 @@ impl DiscoverRanker {
             "reaccion",
             "tutorial",
             "karaoke",
+            "instrumental",
+            "backing track",
+            "no vocals",
+            "no vocal",
+            "minus one",
+            "sing along",
+            "off vocal",
             "how to play",
             "guitar lesson",
             "piano lesson",
@@ -58,6 +65,16 @@ impl DiscoverRanker {
             "making of",
             "interview",
             "entrevista",
+            "howard stern",
+            "stern show",
+            "tonight show",
+            "late show",
+            "late night with",
+            "jimmy fallon",
+            "jimmy kimmel",
+            "ellen show",
+            "live on the",
+            "live lounge",
             "album review",
             "track review",
             "top 10",
@@ -91,25 +108,48 @@ impl DiscoverRanker {
         false
     }
 
+    /// Filters out channels dedicated to karaoke backing tracks or spoken TV/radio talk shows.
+    pub fn is_non_music_junk_channel(channel: &str) -> bool {
+        let lower = channel.to_lowercase();
+        const JUNK_CHANNELS: &[&str] = &[
+            "karaoke",
+            "karafun",
+            "sing king",
+            "howard stern",
+            "tonight show",
+            "late show",
+            "jimmy fallon",
+            "jimmy kimmel",
+            "ellen show",
+        ];
+        JUNK_CHANNELS.iter().any(|p| lower.contains(p))
+    }
+
     /// Detects duplicate alternate versions of the same song
     /// (e.g. `SANTOS BRAVOS "0%" DEBUT VISUALIZER` vs `SANTOS BRAVOS “0%” Official MV`,
-    /// `SANTOS BRAVOS - ORIGAMI` vs `SANTOS BRAVOS x &TEAM - “ORIGAMI” OFFICIAL MV`).
+    /// `Stand By Me (Lirik) - Oasis` vs `Oasis - Stand By Me`).
     pub fn are_duplicate_titles(title_a: &str, title_b: &str) -> bool {
         let ta = canonical_song_tokens(title_a);
         let tb = canonical_song_tokens(title_b);
         if ta.is_empty() || tb.is_empty() {
             return false;
         }
-        // Exact canonical token equality
+        // Exact canonical word-set equality (order-independent, whole-word so "amor" != "roma")
         if ta == tb {
+            return true;
+        }
+        // Whole-word set containment: if all tokens of the shorter title (len >= 3) appear inside
+        // the longer title, it is the same song with extra edition/show/language words.
+        let all_inter = ta.intersection(&tb).count();
+        let all_min = ta.len().min(tb.len());
+        if all_min >= 3 && all_inter == all_min {
             return true;
         }
         // Core song part match + shared artist/context token
         let core_a = canonical_song_tokens(&core_title_part(title_a));
         let core_b = canonical_song_tokens(&core_title_part(title_b));
         if !core_a.is_empty() && core_a == core_b {
-            let shared_all = ta.intersection(&tb).count();
-            if shared_all > core_a.len() || core_a.len() >= 2 {
+            if all_inter > core_a.len() || core_a.len() >= 2 {
                 return true;
             }
         }
@@ -117,12 +157,8 @@ impl DiscoverRanker {
         if !core_a.is_empty() && !core_b.is_empty() {
             let core_inter = core_a.intersection(&core_b).count();
             let core_min = core_a.len().min(core_b.len());
-            if core_inter == core_min {
-                let all_inter = ta.intersection(&tb).count();
-                let all_min = ta.len().min(tb.len());
-                if all_min >= 2 && all_inter * 4 >= all_min * 3 {
-                    return true;
-                }
+            if core_inter == core_min && all_min >= 2 && all_inter * 4 >= all_min * 3 {
+                return true;
             }
         }
         false
@@ -751,6 +787,14 @@ impl DiscoverRanker {
             options.seed_artist.unwrap_or(""),
         );
 
+        let seed_title_low = options.seed_title.unwrap_or("").to_lowercase();
+        let seed_wants_live_or_acoustic = seed_title_low.contains("live")
+            || seed_title_low.contains("en vivo")
+            || seed_title_low.contains("acoustic")
+            || seed_title_low.contains("acústico")
+            || seed_title_low.contains("acustico")
+            || seed_title_low.contains("unplugged");
+
         let mut scored: Vec<(i32, RelatedRawHit)> = Vec::new();
         for hit in merged.into_values() {
             if hit.id == seed_id || exclude_ids.contains(&hit.id) {
@@ -759,7 +803,9 @@ impl DiscoverRanker {
             if hit.is_live {
                 continue;
             }
-            if Self::is_non_music_junk_title(&hit.title, allow_long_form) {
+            if Self::is_non_music_junk_title(&hit.title, allow_long_form)
+                || Self::is_non_music_junk_channel(&hit.channel)
+            {
                 continue;
             }
             if let Some(dur) = hit.duration {
@@ -823,6 +869,20 @@ impl DiscoverRanker {
                 }
                 if !hit.is_verified_artist && lower_t.contains("4k") {
                     score -= 10;
+                }
+            }
+            // When the user started Discover from a studio song, strongly demote live/acoustic radio sessions
+            if !seed_wants_live_or_acoustic {
+                let is_live_or_session = lower_t.contains("(live")
+                    || lower_t.contains("[live")
+                    || lower_t.contains(" live ")
+                    || lower_t.contains("live at ")
+                    || lower_t.contains("en vivo")
+                    || lower_t.contains("acoustic session")
+                    || lower_t.contains("unplugged")
+                    || lower_t.contains("radio session");
+                if is_live_or_session {
+                    score -= 52;
                 }
             }
             if let Some(views) = hit.view_count {
@@ -973,6 +1033,23 @@ fn canonical_song_tokens(raw_title: &str) -> HashSet<String> {
         "lyrics",
         "letra",
         "letras",
+        "lirik",
+        "terjemahan",
+        "paroles",
+        "testo",
+        "testi",
+        "songtext",
+        "traduccion",
+        "traducción",
+        "traducao",
+        "tradução",
+        "legendado",
+        "acoustic",
+        "acustico",
+        "acústico",
+        "unplugged",
+        "session",
+        "sessions",
         "choreography",
         "performance",
         "dance",
@@ -1797,5 +1874,44 @@ mod tests {
                 real_genre
             );
         }
+    }
+
+    #[test]
+    fn deduplicates_reversed_lirik_titles_blocks_talk_shows_and_karaoke_without_blocking_lyrics() {
+        // Reversed title order with foreign lyrics marker ("Lirik") must match as duplicate
+        assert!(DiscoverRanker::are_duplicate_titles(
+            "Stand By Me (Lirik) - Oasis",
+            "Oasis - Stand By Me"
+        ));
+        // Subset containment catches radio/acoustic session duplicates of the same track
+        assert!(DiscoverRanker::are_duplicate_titles(
+            "Noel Gallagher - Wonderwall",
+            "Noel Gallagher “Wonderwall” Live on the Stern Show (1997)"
+        ));
+        // Whole-word comparison NEVER confuses anagrams ("amor" vs "roma") or distinct songs by same artist
+        assert!(!DiscoverRanker::are_duplicate_titles(
+            "Artista - Amor",
+            "Artista - Roma"
+        ));
+        assert!(!DiscoverRanker::are_duplicate_titles(
+            "Oasis - Stand By Me",
+            "Oasis - Don't Go Away"
+        ));
+        // Lyrics / Letra / Lirik titles MUST NOT be rejected as junk (great for avoiding MVs!)
+        assert!(!DiscoverRanker::is_non_music_junk_title(
+            "Oasis - Stand By Me (Letra)",
+            false
+        ));
+        assert!(!DiscoverRanker::is_non_music_junk_title(
+            "Stand By Me (Lirik) - Oasis",
+            false
+        ));
+        // Spoken talk-shows and karaoke channels/titles ARE rejected
+        assert!(DiscoverRanker::is_non_music_junk_title(
+            "Noel Gallagher “Wonderwall” Live on the Stern Show (1997)",
+            false
+        ));
+        assert!(DiscoverRanker::is_non_music_junk_channel("The Howard Stern Show"));
+        assert!(DiscoverRanker::is_non_music_junk_channel("Sing King Karaoke"));
     }
 }
