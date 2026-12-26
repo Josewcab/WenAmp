@@ -692,7 +692,7 @@
 
   const userOS = detectOS();
   let releaseAssets = {
-    tag: "v0.3.0",
+    tag: "v1.0.0",
     winExe: FALLBACK_RELEASE_URL,
     winZip: FALLBACK_RELEASE_URL,
     macDmg: FALLBACK_RELEASE_URL,

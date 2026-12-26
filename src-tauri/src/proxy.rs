@@ -462,7 +462,7 @@ async fn handle_remote_stream(
 
     let mut builder = Response::builder()
         .status(status)
-        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_TYPE, &content_type)
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CACHE_CONTROL, "no-store");
 
@@ -475,12 +475,8 @@ async fn handle_remote_stream(
         builder = builder.header(header::CONTENT_RANGE, cr.clone());
     }
 
-    let byte_stream = upstream
-        .bytes_stream()
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e));
-
     #[cfg(target_os = "macos")]
-    {
+    let macos_patch_meta = {
         let parsed_len = upstream
             .headers()
             .get(header::CONTENT_LENGTH)
@@ -489,11 +485,22 @@ async fn handle_remote_stream(
         let cr_str = upstream
             .headers()
             .get(header::CONTENT_RANGE)
-            .and_then(|v| v.to_str().ok());
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string());
+        (parsed_len, cr_str)
+    };
+
+    let byte_stream = upstream
+        .bytes_stream()
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e));
+
+    #[cfg(target_os = "macos")]
+    {
+        let (parsed_len, cr_str) = macos_patch_meta;
         if crate::macos_audio::should_patch_mp4_response(
             status.as_u16(),
             &content_type,
-            cr_str,
+            cr_str.as_deref(),
             parsed_len,
         ) {
             let (patched, patched_stream) =
