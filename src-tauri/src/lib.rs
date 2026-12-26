@@ -393,6 +393,27 @@ async fn discover_related(
 }
 
 #[tauri::command]
+async fn resolve_clean_audio_track(
+    state: State<'_, AppState>,
+    video_id: String,
+    title: String,
+    artist: String,
+    duration: Option<f64>,
+    is_official_audio: Option<bool>,
+) -> Result<Option<youtube::CleanAudioResolution>, String> {
+    Ok(youtube::resolve_clean_audio_version(
+        &video_id,
+        &title,
+        &artist,
+        duration,
+        is_official_audio.unwrap_or(false),
+        &state.proxy,
+        &state.perf,
+    )
+    .await)
+}
+
+#[tauri::command]
 async fn resolve_playlist(
     state: State<'_, AppState>,
     url: String,
@@ -939,6 +960,7 @@ pub fn run() {
             cancel_search,
             extract_discover_tags,
             discover_related,
+            resolve_clean_audio_track,
             resolve_playlist,
             prepare_track,
             list_local_media,

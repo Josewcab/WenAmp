@@ -218,6 +218,7 @@
     discoverPeerCursor: 0,
     discoverLikedTrackIds: [],
     discoverSkippedArtists: [],
+    discoverMixSeeds: new Map(),
     autoSkipChain: 0,
     isSeeking: false,
     isPinned: false,
@@ -3977,11 +3978,12 @@
     el.searchPanel.setAttribute("aria-hidden", "false");
   }
 
-  function isTrackInActivePlaylist(item) {
+  function isTrackInSavedPlaylists(item) {
     if (!item || !item.target) return false;
-    const pl = getActivePlaylist();
     const key = canonicalTrackKey(item.source || "remote", item.target);
-    return pl.tracks.some((tr) => canonicalTrackKey(tr.source, tr.target) === key);
+    return getNormalPlaylists().some((pl) =>
+      pl.tracks.some((tr) => canonicalTrackKey(tr.source, tr.target) === key)
+    );
   }
 
   function syncSearchPanelButtons() {
@@ -3990,7 +3992,7 @@
     buttons.forEach((btn, idx) => {
       const item = state.searchResults[idx];
       if (!item) return;
-      const added = isTrackInActivePlaylist(item);
+      const added = isTrackInSavedPlaylists(item);
       btn.classList.toggle("is-added", added);
       btn.textContent = added ? "\u2713" : "+";
       btn.title = added ? t("search.added") : t("search.add");
@@ -4000,7 +4002,8 @@
 
   async function addSearchResultToPlaylist(item, { playNow = false } = {}) {
     if (!item || !item.target) return;
-    const pl = getActivePlaylist();
+    const pl = getShownNormalPlaylist();
+    if (!pl) return;
     const source = item.source || "remote";
     const incomingKey = canonicalTrackKey(source, item.target);
     const existingIdx = pl.tracks.findIndex(
@@ -4009,6 +4012,9 @@
     if (existingIdx >= 0) {
       if (playNow) {
         closeSearchPanel();
+        if (state.activePlaylistId !== pl.id) {
+          switchPlaylist(pl.id);
+        }
         playTrackAt(existingIdx, pl.id);
         return;
       }
@@ -4037,11 +4043,15 @@
     pl.tracks.push(track);
     touchPlaylistAdded(pl);
     insertIntoShufflePending(pl, startIdx, 1);
+    renderPlaylistTabs();
     renderTrackList();
     scheduleSave();
     syncSearchPanelButtons();
     if (playNow) {
       minimizeSearchPanel();
+      if (state.activePlaylistId !== pl.id) {
+        switchPlaylist(pl.id);
+      }
       playTrackAt(startIdx, pl.id);
       return;
     }
@@ -4121,7 +4131,7 @@
         durEl.textContent = "--:--";
       }
 
-      const added = isTrackInActivePlaylist(item);
+      const added = isTrackInSavedPlaylists(item);
       const addBtn = document.createElement("button");
       addBtn.type = "button";
       addBtn.className = "search-add-btn" + (added ? " is-added" : "");
@@ -5009,71 +5019,144 @@
     return [...new Set(kept)].sort().join(" ");
   }
 
-  function appendFromDiscoverPool(pl, wantedCount) {
+  function getDiscoverMixSeedId(track) {
+    if (!track) return null;
+    const vid = extractYoutubeVideoId(track.target) || track.id || null;
+    if (!vid) return null;
+    return state.discoverMixSeeds.get(vid) || vid;
+  }
+
+  async function resolveCleanDiscoverCandidate(candidate) {
+    if (!invoke || !candidate || !candidate.target) {
+      return { item: candidate, didLookup: false, mixSeedId: null };
+    }
+    if (candidate.is_official_audio) {
+      return { item: candidate, didLookup: false, mixSeedId: null };
+    }
+    const origVid = extractYoutubeVideoId(candidate.target) || candidate.id;
+    if (!origVid) {
+      return { item: candidate, didLookup: false, mixSeedId: null };
+    }
+    try {
+      const res = await invoke("resolve_clean_audio_track", {
+        videoId: origVid,
+        title: String(candidate.title || ""),
+        artist: String(candidate.artist || ""),
+        duration: Number.isFinite(candidate.duration) ? candidate.duration : null,
+        isOfficialAudio: false,
+      });
+      if (res && res.upgraded && res.item && res.item.target) {
+        return {
+          item: res.item,
+          didLookup: true,
+          mixSeedId: res.keep_original_mix_seed ? origVid : null,
+        };
+      }
+      return { item: candidate, didLookup: true, mixSeedId: null };
+    } catch (_) {
+      return { item: candidate, didLookup: true, mixSeedId: null };
+    }
+  }
+
+  async function appendFromDiscoverPool(pl, wantedCount, sessionSeq) {
     if (!pl || wantedCount <= 0 || state.discoverPool.length === 0) return 0;
+    const plId = pl.id;
     const existingKeys = new Set(pl.tracks.map((tr) => canonicalTrackKey(tr.source, tr.target)));
     const existingTitleKeys = new Set(
       pl.tracks.map((tr) => canonicalDiscoverTitleKey(tr.title)).filter(Boolean)
     );
-    const startIdx = pl.tracks.length;
     let added = 0;
+    let prevDidLookup = false;
 
     while (added < wantedCount && state.discoverPool.length > 0) {
+      if (sessionSeq !== state.discoverTagSeq) break;
       const next = state.discoverPool.shift();
       if (!next || !next.target) continue;
-      const key = canonicalTrackKey(next.source || "remote", next.target);
+      const origKey = canonicalTrackKey(next.source || "remote", next.target);
       const tKey = canonicalDiscoverTitleKey(next.title);
-      if (existingKeys.has(key) || (tKey && existingTitleKeys.has(tKey))) continue;
-      existingKeys.add(key);
+      if (existingKeys.has(origKey) || (tKey && existingTitleKeys.has(tKey))) continue;
+
+      // Gentle pacing between consecutive clean-audio lookups so YouTube never sees bursts
+      if (prevDidLookup && !next.is_official_audio) {
+        await new Promise((r) => setTimeout(r, 250));
+        if (sessionSeq !== state.discoverTagSeq) break;
+      }
+
+      const resolved = await resolveCleanDiscoverCandidate(next);
+      prevDidLookup = resolved.didLookup;
+
+      if (sessionSeq !== state.discoverTagSeq) break;
+      const livePl = state.playlists.find((p) => p.id === plId && p.isDiscover);
+      if (!livePl) break;
+
+      const finalItem = resolved.item || next;
+      const finalKey = canonicalTrackKey(finalItem.source || "remote", finalItem.target);
+      const chosen = existingKeys.has(finalKey) ? next : finalItem;
+      const chosenKey = canonicalTrackKey(chosen.source || "remote", chosen.target);
+
+      existingKeys.add(origKey);
+      existingKeys.add(chosenKey);
       if (tKey) existingTitleKeys.add(tKey);
-      pl.tracks.push({
-        id: next.id || `disc-${Date.now()}-${added}`,
-        title: String(next.title || t("pl.imported_track")),
-        artist: String(next.artist || t("pl.unknown_artist")),
-        duration: Number.isFinite(next.duration) && next.duration > 0 ? next.duration : null,
+
+      const chosenVid = extractYoutubeVideoId(chosen.target) || chosen.id;
+      if (chosen === finalItem && resolved.mixSeedId && chosenVid && chosenVid !== resolved.mixSeedId) {
+        state.discoverMixSeeds.set(chosenVid, resolved.mixSeedId);
+      }
+
+      const insertIdx = livePl.tracks.length;
+      livePl.tracks.push({
+        id: chosen.id || `disc-${Date.now()}-${added}`,
+        title: String(chosen.title || t("pl.imported_track")),
+        artist: String(chosen.artist || t("pl.unknown_artist")),
+        duration: Number.isFinite(chosen.duration) && chosen.duration > 0 ? chosen.duration : null,
         bitrate: null,
         unavailable: false,
         source: "remote",
-        target: String(next.target),
+        target: String(chosen.target),
       });
       added++;
-    }
 
-    if (added > 0) {
-      insertIntoShufflePending(pl, startIdx, added);
+      insertIntoShufflePending(livePl, insertIdx, 1);
       renderPlaylistTabs();
       renderTrackList();
       if (
-        pl.id === state.activePlaylistId &&
-        pl.id === state.playingPlaylistId &&
-        state.currentTrackIndex >= Math.max(0, startIdx - 3)
+        livePl.id === state.activePlaylistId &&
+        livePl.id === state.playingPlaylistId &&
+        state.currentTrackIndex >= Math.max(0, insertIdx - 3)
       ) {
         scrollActiveTrackIntoView({ smooth: true, preferTail: true });
       }
       scheduleSave();
-      if (pl.id === state.playingPlaylistId && !el.audio.paused && el.audio.src) {
-        schedulePrefetchNext(state.currentTrackIndex, state.playSeq, pl.id, 300);
+      if (livePl.id === state.playingPlaylistId && !el.audio.paused && el.audio.src) {
+        schedulePrefetchNext(state.currentTrackIndex, state.playSeq, livePl.id, 300);
       }
     }
+
     return added;
   }
 
   async function feedDiscoverTracks(pl, seedTrack, wantedCount = 2) {
     if (!invoke || !pl || !seedTrack || state.discoverFeeding) return;
-    const alreadyAdded = appendFromDiscoverPool(pl, wantedCount);
-    const stillNeeded = wantedCount - alreadyAdded;
-    if (stillNeeded <= 0) return;
-
-    const seedId = extractYoutubeVideoId(seedTrack.target) || seedTrack.id;
-    if (!seedId) return;
-
+    const sessionSeq = state.discoverTagSeq;
     state.discoverFeeding = true;
     try {
+      const alreadyAdded = await appendFromDiscoverPool(pl, wantedCount, sessionSeq);
+      if (sessionSeq !== state.discoverTagSeq) return;
+      const stillNeeded = wantedCount - alreadyAdded;
+      if (stillNeeded <= 0) return;
+
+      const seedId = getDiscoverMixSeedId(seedTrack);
+      if (!seedId) return;
+
       const excludeIds = [];
       const excludeTitles = [];
       for (const tr of pl.tracks) {
         const vid = extractYoutubeVideoId(tr.target);
-        if (vid) excludeIds.push(vid);
+        if (vid) {
+          excludeIds.push(vid);
+          const origMix = state.discoverMixSeeds.get(vid);
+          if (origMix && origMix !== vid) excludeIds.push(origMix);
+        }
         if (tr.title) excludeTitles.push(tr.title);
       }
       const recentArtists = pl.tracks
@@ -5082,8 +5165,7 @@
         .filter((s) => s !== "||");
 
       const originalSeed = pl.tracks[0] || seedTrack;
-      const anchorId =
-        originalSeed && (extractYoutubeVideoId(originalSeed.target) || originalSeed.id);
+      const anchorId = getDiscoverMixSeedId(originalSeed);
       const strict = Boolean(state.discoverStrict);
       const activeTags = strict ? state.discoverTags.slice(0, 8) : [];
       const avoidArtists = state.discoverSkippedArtists.slice(-10);
@@ -5097,13 +5179,15 @@
       let mutSeedId = effectiveSeedId;
       let mutSeedDuration = effectiveSeedDuration;
       if (strict && anchorId) {
-        const likedIds = state.discoverLikedTrackIds.filter((id) => id && id !== anchorId);
+        const likedIds = state.discoverLikedTrackIds
+          .map((id) => state.discoverMixSeeds.get(id) || id)
+          .filter((id) => id && id !== anchorId);
         const seedArtistLow = String(originalSeed?.artist || "").trim().toLowerCase();
         const peerCandidates = [];
         const seenPeerArtists = new Set();
         for (let i = 1; i < pl.tracks.length; i++) {
           const tr = pl.tracks[i];
-          const vid = tr && extractYoutubeVideoId(tr.target);
+          const vid = getDiscoverMixSeedId(tr);
           if (!vid || vid === anchorId) continue;
           const artLow = String(tr.artist || "").trim().toLowerCase();
           if (seedArtistLow && artLow && (artLow === seedArtistLow || artLow.includes(seedArtistLow))) {
@@ -5170,13 +5254,15 @@
         }
       }
 
+      if (sessionSeq !== state.discoverTagSeq) return;
       // Ensure this Discover playlist is still the active Discover instance
       const currentDiscover = state.playlists.find((p) => p.id === pl.id && p.isDiscover);
       if (!currentDiscover) return;
 
       if (Array.isArray(items) && items.length > 0) {
         state.discoverPool.push(...items);
-        const addedNow = appendFromDiscoverPool(currentDiscover, stillNeeded);
+        const addedNow = await appendFromDiscoverPool(currentDiscover, stillNeeded, sessionSeq);
+        if (sessionSeq !== state.discoverTagSeq) return;
         if (addedNow > 0) {
           setStatus(
             t("status.discover_added", { count: alreadyAdded + addedNow }),
@@ -5189,7 +5275,9 @@
     } catch (_) {
       // Non-fatal: seed track keeps playing cleanly
     } finally {
-      state.discoverFeeding = false;
+      if (sessionSeq === state.discoverTagSeq) {
+        state.discoverFeeding = false;
+      }
     }
   }
 
@@ -5218,6 +5306,7 @@
     state.discoverPeerCursor = 0;
     state.discoverLikedTrackIds = [];
     state.discoverSkippedArtists = [];
+    state.discoverMixSeeds = new Map();
 
     const oldDiscover = state.playlists.find(
       (p) => p.isDiscover || p.id === DISCOVER_PLAYLIST_ID

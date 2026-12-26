@@ -1,7 +1,7 @@
 use crate::discover_ranker::{DiscoverOptions, DiscoverRanker, RelatedRawHit, TagSample};
 use crate::perflog::PerfLogger;
 use crate::proxy::ProxyState;
-use crate::search_ranker::{RawSearchHit, SearchRanker};
+use crate::search_ranker::{CleanAudioReason, RawSearchHit, SearchRanker};
 use crate::ytdlp::{PlaylistExtraction, TrackItem};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -32,6 +32,14 @@ pub struct SearchResultItem {
     pub target: String,
     pub is_official_audio: bool,
     pub is_live: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CleanAudioResolution {
+    pub item: SearchResultItem,
+    pub upgraded: bool,
+    pub keep_original_mix_seed: bool,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone)]
@@ -1260,6 +1268,183 @@ pub async fn extract_seed_consensus_tags(
         ),
     );
     tags
+}
+
+fn build_clean_track_query(raw_title: &str, raw_artist: &str) -> String {
+    let is_topic = is_topic_channel_name(raw_artist);
+    let clean_artist = strip_topic_suffix(raw_artist).trim();
+    let clean_title = clean_music_title(raw_title);
+    let title_lower = clean_title.to_lowercase();
+    let title_has_artist_sep = title_lower.contains(" - ")
+        || title_lower.contains(" — ")
+        || title_lower.contains(" – ")
+        || title_lower.contains(" by ")
+        || title_lower.contains('「')
+        || title_lower.contains('【');
+
+    let base = if !clean_artist.is_empty()
+        && clean_artist.to_lowercase() != "youtube"
+        && !title_lower.contains(&clean_artist.to_lowercase())
+        && (is_topic || !title_has_artist_sep)
+    {
+        format!("{} {}", clean_artist, clean_title)
+    } else {
+        clean_title
+    };
+
+    base.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(100)
+        .collect()
+}
+
+fn looks_spanish_music_query(query: &str) -> bool {
+    let lower = query.to_lowercase();
+    if lower
+        .chars()
+        .any(|c| matches!(c, 'á' | 'é' | 'í' | 'ó' | 'ú' | 'ñ' | '¿' | '¡'))
+    {
+        return true;
+    }
+    const ES_WORDS: &[&str] = &[
+        "amor", "corazon", "vida", "noche", "siempre", "contigo", "quiero", "eres", "como",
+        "para", "cuando", "todo", "nada", "besos", "cancion", "solo", "sin", "por", "del",
+        "los", "las", "una", "conmigo", "alma", "cielo", "tiempo", "ojos", "sueno",
+    ];
+    lower
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| ES_WORDS.contains(&w))
+}
+
+/// Paced background lookup that upgrades a Discover-recommended video (commonly an Official Music
+/// Video with long intros/outros) into a clean audio version:
+///   1) Official `- Topic` / `Official Audio` (stops after 1 call if found!)
+///   2) Duration-modal & views-ranked clean `lyrics`/`letra` upload (after a gentle 150ms pause)
+///   3) Safe fallback to the original track if no verified clean upgrade exists.
+pub async fn resolve_clean_audio_version(
+    video_id: &str,
+    title: &str,
+    artist: &str,
+    duration: Option<f64>,
+    is_official_audio: bool,
+    proxy: &ProxyState,
+    perf: &PerfLogger,
+) -> Option<CleanAudioResolution> {
+    let orig_id = video_id.trim();
+    if !is_valid_id(orig_id, 16) {
+        return None;
+    }
+    if is_official_audio || is_topic_channel_name(artist) || is_official_audio_title(title) {
+        return None;
+    }
+
+    let query = build_clean_track_query(title, artist);
+    if query.chars().count() < 3 {
+        return None;
+    }
+
+    let Ok(search_url) = Url::parse(INNERTUBE_SEARCH_URL) else {
+        return None;
+    };
+    if proxy.verify_host_public(&search_url).await.is_err() {
+        return None;
+    }
+
+    let t0 = Instant::now();
+    let original = RawSearchHit {
+        id: orig_id.to_string(),
+        title: title.to_string(),
+        channel: artist.to_string(),
+        duration,
+        view_count: None,
+        is_live: false,
+        is_topic_channel: false,
+        is_verified_artist: false,
+    };
+
+    // Step 1: Search `"<query> audio"` first — if a verified `- Topic` / Official Audio exists,
+    // we upgrade immediately in a single HTTP request!
+    let audio_query = format!("{} audio", query);
+    let audio_hits = innertube_search_once(&audio_query, 6, proxy)
+        .await
+        .unwrap_or_default();
+
+    if let Some(choice) = SearchRanker::pick_official_audio_fast(&original, &audio_hits) {
+        perf.log(
+            "yt.native.discover_clean",
+            &format!(
+                "orig={} new={} reason=official_audio_fast ms={}",
+                orig_id,
+                choice.item.id,
+                t0.elapsed().as_millis()
+            ),
+        );
+        return Some(CleanAudioResolution {
+            item: choice.item,
+            upgraded: true,
+            keep_original_mix_seed: false,
+            reason: "official_audio".to_string(),
+        });
+    }
+
+    // Gentle pacing pause before the second InnerTube query so background upgrades never burst
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    let lyric_suffix = if looks_spanish_music_query(&query) {
+        "letra"
+    } else {
+        "lyrics"
+    };
+    let lyrics_query = format!("{} {}", query, lyric_suffix);
+    let lyrics_hits = innertube_search_once(&lyrics_query, 6, proxy)
+        .await
+        .unwrap_or_default();
+
+    if let Some(mut choice) =
+        SearchRanker::pick_clean_audio_replacement(&original, &audio_hits, &lyrics_hits)
+    {
+        let keep_mix_seed = choice.reason == CleanAudioReason::LyricsClean;
+        if keep_mix_seed {
+            // Preserve the clean artist name from the original official recommendation rather than
+            // replacing it with a random lyrics uploader channel name.
+            let orig_artist_clean = strip_topic_suffix(artist).trim();
+            if !orig_artist_clean.is_empty() && orig_artist_clean.to_lowercase() != "youtube" {
+                choice.item.artist = orig_artist_clean.to_string();
+            }
+        }
+        let reason_str = match choice.reason {
+            CleanAudioReason::OfficialAudio => "official_audio",
+            CleanAudioReason::LyricsClean => "lyrics_clean",
+        };
+        perf.log(
+            "yt.native.discover_clean",
+            &format!(
+                "orig={} new={} reason={} ms={}",
+                orig_id,
+                choice.item.id,
+                reason_str,
+                t0.elapsed().as_millis()
+            ),
+        );
+        return Some(CleanAudioResolution {
+            item: choice.item,
+            upgraded: true,
+            keep_original_mix_seed: keep_mix_seed,
+            reason: reason_str.to_string(),
+        });
+    }
+
+    perf.log(
+        "yt.native.discover_clean",
+        &format!(
+            "orig={} kept=original ms={}",
+            orig_id,
+            t0.elapsed().as_millis()
+        ),
+    );
+    None
 }
 
 /// Fast native YouTube Radio Mix + Related discovery (~300-450 ms) via InnerTube /next,
