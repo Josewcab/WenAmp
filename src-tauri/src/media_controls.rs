@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-pub const MEDIA_CONTROL_EVENT_NAME: &str = "wenamp:media-control";
+pub const MEDIA_CONTROL_EVENT_NAME: &str = "wenvox:media-control";
 const DEFAULT_SEEK_STEP_SECS: f64 = 10.0;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -154,8 +154,8 @@ impl OsMediaControls {
 fn build_platform_config(window: &WebviewWindow) -> Option<PlatformConfig<'static>> {
     let hwnd = window.hwnd().ok()?;
     Some(PlatformConfig {
-        dbus_name: "wenamp",
-        display_name: "WenAmp",
+        dbus_name: "wenvox",
+        display_name: "WenVox",
         hwnd: Some(hwnd.0 as *mut std::ffi::c_void),
     })
 }
@@ -163,8 +163,8 @@ fn build_platform_config(window: &WebviewWindow) -> Option<PlatformConfig<'stati
 #[cfg(target_os = "macos")]
 fn build_platform_config(_window: &WebviewWindow) -> Option<PlatformConfig<'static>> {
     Some(PlatformConfig {
-        dbus_name: "wenamp",
-        display_name: "WenAmp",
+        dbus_name: "wenvox",
+        display_name: "WenVox",
         hwnd: None,
     })
 }
@@ -172,8 +172,8 @@ fn build_platform_config(_window: &WebviewWindow) -> Option<PlatformConfig<'stat
 #[cfg(all(unix, not(target_os = "macos")))]
 fn build_platform_config(_window: &WebviewWindow) -> Option<PlatformConfig<'static>> {
     Some(PlatformConfig {
-        dbus_name: "wenamp",
-        display_name: "WenAmp",
+        dbus_name: "wenvox",
+        display_name: "WenVox",
         hwnd: None,
     })
 }

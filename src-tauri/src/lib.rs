@@ -113,7 +113,7 @@ fn build_anonymous_diagnostic(
         .map(|(k, _)| format!("local:{}", k))
         .unwrap_or_else(|| "none".to_string());
     let diag = format!(
-        "WenAmp v{} | yt-dlp {} | js={} | reason={} | profiles={}",
+        "WenVox v{} | yt-dlp {} | js={} | reason={} | profiles={}",
         env!("CARGO_PKG_VERSION"),
         ytdlp_ver,
         js_tag,
@@ -881,7 +881,7 @@ fn import_local_audio(
     };
     let encoded_name = request
         .headers()
-        .get("x-wenamp-filename")
+        .get("x-wenvox-filename")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     let filename = percent_decode_utf8(encoded_name);
@@ -917,7 +917,7 @@ pub fn run() {
                 .unwrap_or("none");
             perf.log(
                 "app.start",
-                &format!("WenAmp v{} initialized (local_js={})", env!("CARGO_PKG_VERSION"), js_tag),
+                &format!("WenVox v{} initialized (local_js={})", env!("CARGO_PKG_VERSION"), js_tag),
             );
 
             let media_dir = dirs.media_dir.clone();
@@ -978,7 +978,7 @@ pub fn run() {
             set_window_logical_height,
         ])
         .run(tauri::generate_context!())
-        .expect("error al iniciar WenAmp");
+        .expect("error al iniciar WenVox");
 }
 
 #[cfg(test)]

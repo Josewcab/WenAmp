@@ -479,7 +479,7 @@ mod tests {
 
     #[test]
     fn skin_pack_rewrites_local_assets_and_blocks_remote_or_traversal_urls() {
-        let dir = std::env::temp_dir().join(format!("wenamp_skin_sec_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("wenvox_skin_sec_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("assets")).unwrap();
         fs::write(dir.join("assets").join("bg.png"), b"\x89PNG\r\n\x1a\n").unwrap();

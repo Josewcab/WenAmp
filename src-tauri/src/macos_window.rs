@@ -2,7 +2,7 @@
 //!
 //! When PIN (always-on-top) or Mini-Bar mode is active on macOS, this configures the underlying
 //! `NSWindow`'s `collectionBehavior` with `CanJoinAllSpaces | FullScreenAuxiliary` (after clearing
-//! mutually exclusive AppKit flags) so WenAmp follows the user across all Desktop Spaces AND
+//! mutually exclusive AppKit flags) so WenVox follows the user across all Desktop Spaces AND
 //! stays visible over maximized/fullscreen macOS apps.
 
 use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};

@@ -12,7 +12,8 @@ use tauri::Manager;
 
 const MAX_STATE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_PLAYLIST_FILE_BYTES: usize = 2 * 1024 * 1024;
-const PLAYLIST_FILE_EXT: &str = ".wenamp.json";
+const PLAYLIST_FILE_EXT: &str = ".wenvox.json";
+const LEGACY_PLAYLIST_FILE_EXT: &str = ".wenamp.json";
 const MAX_LOCAL_AUDIO_BYTES: usize = 150 * 1024 * 1024;
 pub const DEFAULT_UI_SCALE: f64 = 1.10;
 
@@ -224,6 +225,17 @@ pub fn resolve_project_dirs(app: &tauri::AppHandle) -> Result<ProjectDirs, Strin
             writable_base.join("skins")
         };
 
+        // One-time transparent migration from legacy `local.wenamp.player` data directory
+        if !is_portable && !data_dir.join("settings.json").exists() {
+            if let Some(parent) = writable_base.parent() {
+                let legacy_base = parent.join("local.wenamp.player");
+                if legacy_base.is_dir() && legacy_base != writable_base {
+                    copy_dir_contents_no_overwrite(&legacy_base.join("data"), &data_dir);
+                    copy_dir_contents_no_overwrite(&legacy_base.join("skins"), &user_skins_dir);
+                }
+            }
+        }
+
         for dir in [&data_dir, &media_dir, &user_skins_dir] {
             fs::create_dir_all(dir)
                 .map_err(|e| format!("No se pudo preparar directorio '{}': {}", dir.display(), e))?;
@@ -329,7 +341,32 @@ fn find_macos_homebrew_ytdlp() -> Option<PathBuf> {
 }
 
 fn default_playlist_format() -> String {
-    "wenamp-playlist".to_string()
+    "wenvox-playlist".to_string()
+}
+
+#[cfg(not(debug_assertions))]
+fn copy_dir_contents_no_overwrite(src: &Path, dst: &Path) {
+    if !src.is_dir() {
+        return;
+    }
+    if fs::create_dir_all(dst).is_err() {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(src) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else { continue };
+        if ft.is_symlink() {
+            continue;
+        }
+        let target = dst.join(entry.file_name());
+        if ft.is_dir() {
+            copy_dir_contents_no_overwrite(&entry.path(), &target);
+        } else if ft.is_file() && !target.exists() {
+            let _ = fs::copy(entry.path(), target);
+        }
+    }
 }
 
 fn default_playlist_version() -> u32 {
@@ -511,7 +548,17 @@ fn load_playlists_from_dir(playlists_dir: &Path, order: &[String]) -> Vec<SavedP
             continue;
         }
         let fname = entry.file_name().to_string_lossy().to_string();
-        if !is_safe_filename(&fname) || !fname.ends_with(PLAYLIST_FILE_EXT) {
+        let matched_ext = if fname.ends_with(PLAYLIST_FILE_EXT) {
+            Some(PLAYLIST_FILE_EXT)
+        } else if fname.ends_with(LEGACY_PLAYLIST_FILE_EXT) {
+            Some(LEGACY_PLAYLIST_FILE_EXT)
+        } else {
+            None
+        };
+        let Some(ext) = matched_ext else {
+            continue;
+        };
+        if !is_safe_filename(&fname) {
             continue;
         }
         let Ok(resolved) = safe_resolve_inside(playlists_dir, &fname) else {
@@ -526,7 +573,7 @@ fn load_playlists_from_dir(playlists_dir: &Path, order: &[String]) -> Vec<SavedP
         let Ok(parsed) = serde_json::from_slice::<PlaylistFile>(&bytes) else {
             continue;
         };
-        let stem = fname.trim_end_matches(PLAYLIST_FILE_EXT).trim();
+        let stem = fname.trim_end_matches(ext).trim();
         let name = if parsed.name.trim().is_empty() {
             if stem.is_empty() {
                 "Playlist".to_string()
@@ -650,7 +697,7 @@ pub fn load_saved_state(dirs: &ProjectDirs) -> Result<SavedState, String> {
         }
         let legacy: SavedState =
             serde_json::from_slice(&bytes).map_err(|_| "playlists.json está dañado.".to_string())?;
-        // Persist in the new split layout (settings.json + data/playlists/*.wenamp.json)
+        // Persist in the new split layout (settings.json + data/playlists/*.wenvox.json)
         if save_saved_state(dirs, &legacy).is_ok() {
             let backup = dirs.data_dir.join("playlists.legacy.bak");
             if !backup.exists() {
@@ -660,7 +707,7 @@ pub fn load_saved_state(dirs: &ProjectDirs) -> Result<SavedState, String> {
         return Ok(legacy);
     }
 
-    // Even without settings.json, pick up any manually dropped `.wenamp.json` files in `data/playlists/`
+    // Even without settings.json, pick up any manually dropped `.wenvox.json` / legacy `.wenamp.json` files in `data/playlists/`
     if playlists_dir.is_dir() {
         let dropped = load_playlists_from_dir(&playlists_dir, &[]);
         if !dropped.is_empty() {
@@ -715,7 +762,7 @@ pub fn save_saved_state(dirs: &ProjectDirs, state: &SavedState) -> Result<(), St
         write_atomic_no_symlink(&canon_pl_dir, &filename, &bytes)?;
     }
 
-    // Remove stale `.wenamp.json` files belonging to renamed or deleted playlists
+    // Remove stale `.wenvox.json` and migrated legacy `.wenamp.json` files belonging to renamed or deleted playlists
     if let Ok(entries) = fs::read_dir(&canon_pl_dir) {
         for entry in entries.flatten() {
             let Ok(ft) = entry.file_type() else { continue };
@@ -723,7 +770,9 @@ pub fn save_saved_state(dirs: &ProjectDirs, state: &SavedState) -> Result<(), St
                 continue;
             }
             let fname = entry.file_name().to_string_lossy().to_string();
-            if fname.ends_with(PLAYLIST_FILE_EXT)
+            let is_pl_file =
+                fname.ends_with(PLAYLIST_FILE_EXT) || fname.ends_with(LEGACY_PLAYLIST_FILE_EXT);
+            if is_pl_file
                 && is_safe_filename(&fname)
                 && !written_lower.contains(&fname.to_lowercase())
             {
@@ -793,7 +842,7 @@ pub fn export_playlist_to_data_dir(
         .collect();
     let stem = safe_stem.trim_matches('_');
     let filename = format!(
-        "{}.wenamp.json",
+        "{}.wenvox.json",
         if stem.is_empty() { "playlist" } else { stem }
     );
 
@@ -1076,7 +1125,7 @@ mod tests {
 
     fn temp_dirs(tag: &str) -> (PathBuf, ProjectDirs) {
         let base = std::env::temp_dir().join(format!(
-            "wenamp_storage_test_{}_{}",
+            "wenvox_storage_test_{}_{}",
             tag,
             std::process::id()
         ));
@@ -1144,12 +1193,12 @@ mod tests {
         save_saved_state(&dirs, &st).unwrap();
         let pl_dir = dirs.data_dir.join("playlists");
         assert!(dirs.data_dir.join("settings.json").is_file());
-        assert!(pl_dir.join("Rock 90s.wenamp.json").is_file());
-        assert!(pl_dir.join("Synthwave.wenamp.json").is_file());
+        assert!(pl_dir.join("Rock 90s.wenvox.json").is_file());
+        assert!(pl_dir.join("Synthwave.wenvox.json").is_file());
         // Discover stays ephemeral in settings.json, NOT cluttering data/playlists/
-        assert!(!pl_dir.join("Descubrir.wenamp.json").exists());
+        assert!(!pl_dir.join("Descubrir.wenvox.json").exists());
 
-        // Drop an external portable `.wenamp.json` (no id field) into data/playlists/
+        // Drop an external legacy `.wenamp.json` (no id field) into data/playlists/ to verify backward compatibility
         fs::write(
             pl_dir.join("Amigos.wenamp.json"),
             r#"{"name":"Mix Amigos","tracks":[]}"#,
@@ -1171,9 +1220,9 @@ mod tests {
         st.playlists[0].name = "Classic Rock".into();
         st.playlists.remove(1);
         save_saved_state(&dirs, &st).unwrap();
-        assert!(pl_dir.join("Classic Rock.wenamp.json").is_file());
-        assert!(!pl_dir.join("Rock 90s.wenamp.json").exists());
-        assert!(!pl_dir.join("Synthwave.wenamp.json").exists());
+        assert!(pl_dir.join("Classic Rock.wenvox.json").is_file());
+        assert!(!pl_dir.join("Rock 90s.wenvox.json").exists());
+        assert!(!pl_dir.join("Synthwave.wenvox.json").exists());
 
         let _ = fs::remove_dir_all(&base);
     }
@@ -1201,7 +1250,7 @@ mod tests {
         assert!(dirs
             .data_dir
             .join("playlists")
-            .join("Cola Principal.wenamp.json")
+            .join("Cola Principal.wenvox.json")
             .is_file());
         assert!(dirs.data_dir.join("playlists.legacy.bak").is_file());
 

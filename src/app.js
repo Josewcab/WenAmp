@@ -5,7 +5,7 @@
   const tauriWindow = window.__TAURI__?.window;
   const invoke = tauriCore ? tauriCore.invoke : null;
   const currentWindow = tauriWindow ? tauriWindow.getCurrentWindow() : null;
-  const i18n = window.WenAmpI18n;
+  const i18n = window.WenVoxI18n;
   const t = (key, vars = null) => (i18n ? i18n.t(key, vars) : key);
 
   // DOM Elements
@@ -1215,9 +1215,9 @@
       invoke("update_os_media_state", {
         payload: {
           status: playbackStatus,
-          title: track ? track.title || "WenAmp" : null,
-          artist: track ? track.artist || "WenAmp" : null,
-          album: pl ? pl.name || "WenAmp" : "WenAmp",
+          title: track ? track.title || "WenVox" : null,
+          artist: track ? track.artist || "WenVox" : null,
+          album: pl ? pl.name || "WenVox" : "WenVox",
           duration: dur,
           position: pos,
           volume: state.muted ? 0 : state.volume,
@@ -1230,9 +1230,9 @@
     if (track) {
       try {
         navigator.mediaSession.metadata = new MediaMetadata({
-          title: track.title || "WenAmp",
-          artist: track.artist || "WenAmp",
-          album: pl.name || "WenAmp",
+          title: track.title || "WenVox",
+          artist: track.artist || "WenVox",
+          album: pl.name || "WenVox",
         });
       } catch (_) {}
     }
@@ -1311,7 +1311,7 @@
   function initMediaSessionHandlers() {
     const tauriListen = window.__TAURI__?.event?.listen;
     if (invoke && typeof tauriListen === "function") {
-      tauriListen("wenamp:media-control", (ev) => {
+      tauriListen("wenvox:media-control", (ev) => {
         handleOsMediaControlAction(ev?.payload);
       }).catch(() => {});
       return;
@@ -3109,7 +3109,7 @@
       }
       const pl = getPlayingPlaylist();
       const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
-      updateMarquee(formatLcdTitle(active), active ? active.title : "WenAmp");
+      updateMarquee(formatLcdTitle(active), active ? active.title : "WenVox");
       updateTimeDisplay();
       syncMiniPlayButton();
       wakeVisualizer();
@@ -3132,7 +3132,7 @@
       if (state.isShaded) fitCompactWindowHeight();
       const pl = getPlayingPlaylist();
       const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
-      updateMarquee(formatLcdTitle(active), active ? active.title : "WenAmp");
+      updateMarquee(formatLcdTitle(active), active ? active.title : "WenVox");
       wakeVisualizer();
     }
   }
@@ -4215,7 +4215,7 @@
     });
   }
 
-  window.WenAmpSearch = {
+  window.WenVoxSearch = {
     setProvider: setSearchProvider,
     renderResults: renderSearchResults,
     close: closeSearchPanel,
@@ -4328,7 +4328,7 @@
     });
   }
 
-  // Allow dropping a browser URL anywhere on WenAmp
+  // Allow dropping a browser URL anywhere on WenVox
   el.app.addEventListener("dragover", (ev) => {
     if (state.dragFromIndex !== -1) return; // Internal track reorder
     if (ev.dataTransfer && Array.from(ev.dataTransfer.types).includes("text/plain")) {
@@ -4407,7 +4407,7 @@
         }
         const buf = await file.arrayBuffer();
         const track = await invoke("import_local_audio", new Uint8Array(buf), {
-          headers: { "x-wenamp-filename": encodeURIComponent(file.name) },
+          headers: { "x-wenvox-filename": encodeURIComponent(file.name) },
         });
         const key = canonicalTrackKey(track.source, track.target);
         if (!existing.has(key)) {
@@ -5557,7 +5557,7 @@
       state.ytdlpAlertFlag = true;
       renderEngineBadge();
       const parts = raw.split("::");
-      const diag = parts[1] || "WenAmp | policy_alert";
+      const diag = parts[1] || "WenVox | policy_alert";
       const detail = parts.slice(2).join("::") || raw;
       setStatus(`${t("alert.yt_title")} — ${detail}`, isPlayingNow ? "playing" : "error");
       const shouldCopy = await askConfirm({
@@ -5585,7 +5585,7 @@
     if (ev.target === el.confirmModal) closeConfirmModal(false);
   });
 
-  // Keyboard Shortcuts & Tips Modal (click on WenAmp logo)
+  // Keyboard Shortcuts & Tips Modal (click on WenVox logo)
   function isShortcutsOpen() {
     return el.shortcutsModal && !el.shortcutsModal.classList.contains("hidden");
   }
@@ -5685,7 +5685,7 @@
     setStatus(t("status.cleared"), "");
   });
 
-  // Export & Import shareable playlists (.wenamp.json; also accepts legacy .buenamp.json)
+  // Export & Import shareable playlists (.wenvox.json; also accepts legacy .wenamp.json & .buenamp.json)
   function isSafeRemoteUrl(raw) {
     if (typeof raw !== "string" || raw.length === 0 || raw.length > 2048) return false;
     try {
@@ -5738,14 +5738,14 @@
 
     const skippedLocal = pl.tracks.length - remoteTracks.length;
     const payload = {
-      format: "wenamp-playlist",
+      format: "wenvox-playlist",
       version: 1,
       name: pl.name,
       exported_at: new Date().toISOString(),
       tracks: remoteTracks,
     };
     const jsonContent = JSON.stringify(payload, null, 2);
-    const suggestedName = `${sanitizeFilenameStem(pl.name)}.wenamp.json`;
+    const suggestedName = `${sanitizeFilenameStem(pl.name)}.wenvox.json`;
 
     try {
       if (typeof window.showSaveFilePicker === "function") {
@@ -5753,8 +5753,8 @@
           suggestedName,
           types: [
             {
-              description: "Playlist de WenAmp",
-              accept: { "application/json": [".wenamp.json", ".json"] },
+              description: "Playlist de WenVox",
+              accept: { "application/json": [".wenvox.json", ".wenamp.json", ".json"] },
             },
           ],
         });
@@ -5841,7 +5841,7 @@
       const rawName =
         typeof parsed.name === "string" && parsed.name.trim()
           ? parsed.name.replace(/[\x00-\x1f]/g, " ").trim().slice(0, 48)
-          : file.name.replace(/\.(wenamp|buenamp)\.json$/i, "").replace(/\.json$/i, "").slice(0, 48) || t("pl.imported_name");
+          : file.name.replace(/\.(wenvox|wenamp|buenamp)\.json$/i, "").replace(/\.json$/i, "").slice(0, 48) || t("pl.imported_name");
 
       const newId = `pl-${Date.now()}`;
       const importedPl = { id: newId, name: rawName, isDiscover: false, lastAddedAt: 0, tracks: importedTracks };
@@ -6045,7 +6045,7 @@
     renderEngineBadge();
     const pl = getPlayingPlaylist();
     const active = pl && state.currentTrackIndex >= 0 ? pl.tracks[state.currentTrackIndex] : null;
-    updateMarquee(formatLcdTitle(active), active ? active.title : "WenAmp");
+    updateMarquee(formatLcdTitle(active), active ? active.title : "WenVox");
     if (notify && i18n) {
       setStatus(t("status.lang_changed", { label: i18n.getLanguageLabel(state.language) }));
       scheduleSave();
@@ -6498,7 +6498,7 @@
       return;
     }
 
-    // General WenAmp deck/chrome context menu
+    // General WenVox deck/chrome context menu
     showDeckContextMenu(ev.clientX, ev.clientY);
   });
 

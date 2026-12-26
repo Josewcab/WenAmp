@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>WenAmp</title>
+    <title>WenVox</title>
     <link rel="stylesheet" href="./styles.css" />
     <style id="skin-style"></style>
   </head>
@@ -20,7 +20,7 @@
 
           <div class="titlebar-center" data-tauri-drag-region>
             <span class="groove" data-tauri-drag-region></span>
-            <span class="brand-name" data-tauri-drag-region>WENAMP</span>
+            <span class="brand-name" data-tauri-drag-region>WENVOX</span>
             <span class="groove" data-tauri-drag-region></span>
           </div>
 
@@ -51,7 +51,7 @@
             <!-- Right Stack: Marquee, kbps/kHz/stereo, Volume/Balance + EQ/PL -->
             <div class="lcd-right">
               <div id="marquee-box" class="marquee-box" data-i18n-title="tip.current_track" title="Pista actual">
-                <span id="track-title" class="marquee-text">WENAMP — PEGA UNA URL O ABRE AUDIO LOCAL</span>
+                <span id="track-title" class="marquee-text">WENVOX — PEGA UNA URL O ABRE AUDIO LOCAL</span>
               </div>
 
               <div class="tech-row">
@@ -138,8 +138,8 @@
             <div class="transport-modes">
               <button id="btn-shuffle" class="led-btn led-btn-wide" data-i18n-title="tip.shuffle" title="Aleatorio"><span class="btn-led"></span>SHUFFLE</button>
               <button id="btn-repeat" class="led-btn led-btn-wide" data-i18n-title="tip.repeat" title="Repetir"><span class="btn-led"></span><span id="repeat-label">RPT</span></button>
-              <button id="btn-brand-help" class="brand-mark-btn" type="button" data-i18n-title="tip.brand" data-i18n-aria="tip.brand" title="WenAmp — Atajos de teclado">
-                <img class="brand-mark" src="./wenamp-logo.png" alt="WenAmp" draggable="false" />
+              <button id="btn-brand-help" class="brand-mark-btn" type="button" data-i18n-title="tip.brand" data-i18n-aria="tip.brand" title="WenVox — Atajos de teclado">
+                <img class="brand-mark" src="./wenvox-logo.png" alt="WenVox" draggable="false" />
               </button>
             </div>
           </div>
@@ -150,7 +150,7 @@
       <section id="eq-panel" class="eq-module hidden" data-i18n-aria="aria.eq_panel" aria-label="Ecualizador gráfico de 10 bandas">
         <div class="eq-titlebar">
           <span class="groove"></span>
-          <span class="playlist-brand">WENAMP EQUALIZER</span>
+          <span class="playlist-brand">WENVOX EQUALIZER</span>
           <span class="groove"></span>
           <button id="btn-eq-close" class="close-orb close-orb-sm eq-close-btn" type="button" data-i18n-title="tip.eq_close" data-i18n-aria="tip.eq_close" title="Ocultar ecualizador" aria-label="Ocultar ecualizador"><svg class="close-orb-svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
         </div>
@@ -199,7 +199,7 @@
       <section id="playlist-section" class="playlist-section">
         <div class="playlist-titlebar">
           <span class="groove"></span>
-          <span class="playlist-brand">WENAMP PLAYLIST</span>
+          <span class="playlist-brand">WENVOX PLAYLIST</span>
           <span class="groove"></span>
         </div>
 
@@ -289,7 +289,7 @@
           <div id="pl-picker-backdrop" class="pl-picker-backdrop hidden" aria-hidden="true"></div>
           <div id="pl-picker-menu" class="pl-picker-menu hidden" role="listbox" aria-hidden="true"></div>
         </div>
-        <input id="import-file-input" type="file" accept=".json,.wenamp.json,.buenamp.json,application/json" class="hidden-file-input" aria-hidden="true" />
+        <input id="import-file-input" type="file" accept=".json,.wenvox.json,.wenamp.json,.buenamp.json,application/json" class="hidden-file-input" aria-hidden="true" />
         <input id="local-audio-input" type="file" accept=".mp3,.flac,.wav,.ogg,.m4a,.opus,.aac,audio/*" multiple class="hidden-file-input" aria-hidden="true" />
 
         <!-- Discover Live Mode & Consensus Tags Strip (visible only in Discover tab) -->
@@ -321,7 +321,7 @@
         <!-- Winamp Classic Bottom Bar: IMP / EXP / CLR + Time Readout + J Filter -->
         <div class="playlist-footer">
           <div class="playlist-footer-btns">
-            <button id="btn-import-pl" class="pl-bottom-btn" type="button" data-i18n-title="tip.import_pl" title="Importar playlist (.wenamp.json)">IMP</button>
+            <button id="btn-import-pl" class="pl-bottom-btn" type="button" data-i18n-title="tip.import_pl" title="Importar playlist (.wenvox.json)">IMP</button>
             <button id="btn-export-pl" class="pl-bottom-btn" type="button" data-i18n-title="tip.export_pl" title="Exportar playlist actual para compartir">EXP</button>
             <button id="btn-clear-pl" class="pl-bottom-btn pl-bottom-btn-danger" type="button" data-i18n-title="tip.clear_pl" title="Vaciar playlist">CLR</button>
           </div>
@@ -352,7 +352,7 @@
         <canvas id="mini-visualizer" width="22" height="26" aria-hidden="true"></canvas>
         <div class="mini-lcd-info">
           <div id="mini-title-wrap" class="mini-title-wrap">
-            <span id="mini-track-title" class="mini-track-title">WenAmp</span>
+            <span id="mini-track-title" class="mini-track-title">WenVox</span>
           </div>
           <div id="mini-time" class="mini-time" data-i18n-title="tip.mini_time" title="Clic para cambiar modo de reloj">00:00 / 00:00</div>
         </div>
@@ -439,7 +439,7 @@
       <div class="confirm-card shortcuts-card">
         <div class="confirm-header shortcuts-header">
           <div class="shortcuts-header-left">
-            <img class="shortcuts-logo" src="./wenamp-logo.png" alt="" aria-hidden="true" draggable="false" />
+            <img class="shortcuts-logo" src="./wenvox-logo.png" alt="" aria-hidden="true" draggable="false" />
             <span id="shortcuts-title" class="confirm-title"></span>
           </div>
           <button id="shortcuts-x" class="close-orb shortcuts-x-btn" type="button" data-i18n-title="tip.close" data-i18n-aria="tip.close" title="Cerrar" aria-label="Cerrar"><svg class="close-orb-svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>

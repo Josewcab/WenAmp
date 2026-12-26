@@ -1,8 +1,8 @@
 {
-  "name": "wenamp",
-  "version": "0.3.0",
+  "name": "wenvox",
+  "version": "1.0.0",
   "private": true,
-  "description": "Minimalist Winamp-inspired audio playlist player powered by Tauri and yt-dlp",
+  "description": "Minimalist retro 2000s-inspired audio playlist player powered by Tauri and yt-dlp",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

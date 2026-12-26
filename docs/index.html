@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>WenAmp — Tu música, sin anuncios, sin estorbar</title>
+    <title>WenVox — Vuelve a escuchar música como antes</title>
     <meta
       name="description"
-      content="Reproductor de escritorio ligero (~5 MB) inspirado en Winamp 2.x. YouTube, SoundCloud, Bandcamp y audio local sin anuncios, sin cuentas y sin telemetría para Windows, macOS y Linux."
+      content="Reproductor de escritorio ligero (~5 MB) inspirado en los clásicos de los 2000. Escucha YouTube, SoundCloud, Bandcamp y audio local sin cortes, sin cuentas y sin telemetría para Windows, macOS y Linux."
     />
-    <link rel="icon" type="image/png" href="./wenamp-logo.png" />
+    <link rel="icon" type="image/png" href="./wenvox-logo.png" />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
@@ -18,16 +18,16 @@
     <!-- Sticky Navigation -->
     <header class="site-header">
       <div class="container nav-inner">
-        <a class="brand" href="#top" aria-label="WenAmp">
-          <img class="brand-logo" src="./wenamp-logo.png" alt="WenAmp" width="24" height="24" />
-          <span class="brand-name">WENAMP</span>
-          <span id="nav-version-badge" class="version-pill">v0.3.0</span>
+        <a class="brand" href="#top" aria-label="WenVox">
+          <img class="brand-logo" src="./wenvox-logo.png" alt="WenVox" width="24" height="24" />
+          <span class="brand-name">WENVOX</span>
+          <span id="nav-version-badge" class="version-pill">v1.0.0</span>
         </a>
 
         <nav class="nav-links" aria-label="Navegación">
-          <a href="#features" data-i18n="nav.features">Funciones</a>
-          <a href="#discover-demo" data-i18n="nav.discover">Descubrir</a>
           <a href="#skins" data-i18n="nav.skins">Skins</a>
+          <a href="#discover-demo" data-i18n="nav.discover">Descubrir</a>
+          <a href="#features" data-i18n="nav.features">Características</a>
           <a href="#download" data-i18n="nav.download">Descargar</a>
           <a href="#first-run" data-i18n="nav.first_run">Primera vez</a>
         </nav>
@@ -42,7 +42,7 @@
           <button id="lang-toggle" class="lang-btn" type="button" aria-label="Cambiar idioma">EN</button>
           <a
             class="gh-btn"
-            href="https://github.com/Josewcab/WenAmp"
+            href="https://github.com/Josewcab/WenVox"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="GitHub"
@@ -72,15 +72,22 @@
             </h1>
 
             <p class="hero-subtitle" data-i18n="hero.subtitle">
-              El reproductor de escritorio de los 2000, traído al presente: abre tus listas, ajusta el ecualizador y reproduce YouTube, SoundCloud, Bandcamp o tus archivos locales sin cortes, sin cuentas y sin depender del navegador.
+              El reproductor de escritorio de los 2000, traído al presente: abre tus listas, ajusta el ecualizador y escucha tu música sin cortes, sin cuentas y sin depender del navegador.
             </p>
+
+            <div class="hero-sources" aria-label="Fuentes compatibles">
+              <span class="src-pill is-yt"><span class="src-glyph" aria-hidden="true">▶</span><span>YouTube</span></span>
+              <span class="src-pill is-sc"><span class="src-glyph" aria-hidden="true">≋</span><span>SoundCloud</span></span>
+              <span class="src-pill is-bc"><span class="src-glyph" aria-hidden="true">◉</span><span>Bandcamp</span></span>
+              <span class="src-pill is-local"><span class="src-glyph" aria-hidden="true">♪</span><span data-i18n="hero.src_local">MP3 · FLAC · Local</span></span>
+            </div>
 
             <div class="hero-actions">
               <a id="hero-download-btn" class="btn-primary" href="#download">
                 <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M10 3v10m0 0l-4-4m4 4l4-4M4 16h12" />
                 </svg>
-                <span id="hero-download-label" data-i18n="hero.dl_default">Descargar WenAmp</span>
+                <span id="hero-download-label" data-i18n="hero.dl_default">Descargar WenVox</span>
               </a>
               <a class="btn-secondary" href="#download" data-i18n="hero.all_platforms">Todas las plataformas</a>
             </div>
@@ -108,7 +115,7 @@
             </div>
           </div>
 
-          <!-- Interactive Live WenAmp Deck -->
+          <!-- Interactive Live WenVox Deck -->
           <div class="hero-stage reveal">
             <div class="stage-toolbar">
               <span class="stage-hint" data-i18n="stage.hint">Pruébalo aquí en vivo</span>
@@ -118,74 +125,137 @@
             </div>
 
             <div id="demo-player-shell" class="demo-player-shell">
-              <!-- Full Classic Deck -->
+              <!-- Full Classic Deck (Faithful WenVox Layout) -->
               <div id="demo-deck" class="demo-deck">
                 <div class="demo-titlebar">
                   <div class="demo-title-left">
-                    <img src="./wenamp-logo.png" alt="" width="14" height="14" />
-                    <span class="demo-title-text">WENAMP</span>
+                    <span id="demo-led" class="demo-led playing"></span>
+                    <select id="demo-skin-select" class="demo-skin-select" aria-label="Skin">
+                      <option value="classic">Classic</option>
+                      <option value="minimal-dark">Minimal Dark</option>
+                      <option value="retro-amber">Retro Amber</option>
+                      <option value="paper-light">Paper Light</option>
+                    </select>
                   </div>
                   <div class="demo-grooves" aria-hidden="true"></div>
+                  <span class="demo-title-text">WENVOX</span>
+                  <div class="demo-grooves" aria-hidden="true"></div>
                   <div class="demo-win-btns">
-                    <span class="demo-wbtn is-pin" title="PIN">📌</span>
-                    <button id="demo-btn-to-mini" class="demo-wbtn" type="button" title="Mini-reproductor">⊟</button>
-                    <span class="demo-wbtn">─</span>
-                    <span class="demo-wbtn is-close">×</span>
+                    <span class="demo-wbtn is-pin" title="PIN">PIN</span>
+                    <button id="demo-btn-to-mini" class="demo-wbtn" type="button" title="Mini-reproductor">_</button>
+                    <span class="demo-wbtn">−</span>
+                    <span class="demo-wbtn">×</span>
                   </div>
                 </div>
 
-                <div class="demo-lcd">
-                  <div class="demo-lcd-top">
-                    <div class="demo-time-col">
-                      <span id="demo-led" class="demo-led playing"></span>
+                <!-- 2-Column Real LCD Deck -->
+                <div class="demo-lcd-grid">
+                  <div class="demo-lcd-left">
+                    <div class="demo-time-row">
+                      <span id="demo-play-tri" class="demo-play-tri">▶</span>
                       <button id="demo-clock" class="demo-clock" type="button" title="Cambiar modo de reloj">01:42</button>
                       <span id="demo-clock-mode" class="demo-clock-mode"></span>
                     </div>
-                    <div class="demo-meta-col">
-                      <div class="demo-marquee-wrap">
-                        <span id="demo-marquee" class="demo-marquee">TATSURO YAMASHITA - RIDE ON TIME (1980)</span>
-                      </div>
-                      <div class="demo-specs">
-                        <span class="spec-chip"><b id="demo-kbps">130</b> kbps</span>
-                        <span class="spec-chip"><b>48</b> kHz</span>
-                        <span class="spec-stereo">STEREO</span>
-                      </div>
+                    <canvas id="demo-vis" class="demo-vis" width="168" height="44" title="Clic para cambiar entre barras y onda"></canvas>
+                  </div>
+
+                  <div class="demo-lcd-right">
+                    <div class="demo-marquee-box">
+                      <span id="demo-marquee" class="demo-marquee">TATSURO YAMASHITA — RIDE ON TIME</span>
+                    </div>
+                    <div class="demo-specs">
+                      <span class="spec-box"><b id="demo-kbps">130</b></span>
+                      <span class="spec-unit">kbps</span>
+                      <span class="spec-box"><b>44</b></span>
+                      <span class="spec-unit">kHz</span>
+                      <span class="spec-mono">mono</span>
+                      <span class="spec-stereo">stereo</span>
+                    </div>
+                    <div class="demo-vol-row">
+                      <span class="demo-vol-lbl">VOL</span>
+                      <div class="demo-vol-track"><span class="demo-vol-thumb"></span></div>
+                      <div class="demo-bal-track"><span class="demo-bal-thumb"></span></div>
+                      <span class="demo-mini-hw"><i>■</i> EQ</span>
+                      <span class="demo-mini-hw is-on"><i>▣</i> PL</span>
                     </div>
                   </div>
-                  <canvas id="demo-vis" class="demo-vis" width="380" height="54" title="Clic para cambiar entre barras y onda"></canvas>
                 </div>
 
+                <!-- Seek Groove with Classic Gold/Metallic Thumb -->
                 <div class="demo-seek-row">
-                  <div class="demo-seek-track">
-                    <div id="demo-seek-fill" class="demo-seek-fill" style="width: 42%"></div>
+                  <div id="demo-seek-track" class="demo-seek-track">
+                    <div id="demo-seek-fill" class="demo-seek-fill" style="width: 40%"></div>
+                    <span id="demo-seek-thumb" class="demo-seek-thumb" style="left: 40%"></span>
                   </div>
                 </div>
 
+                <!-- Metallic Transport Bar -->
                 <div class="demo-controls-row">
-                  <div class="demo-transport">
-                    <button id="demo-prev" class="demo-ctrl" type="button" aria-label="Anterior">⏮</button>
-                    <button id="demo-play" class="demo-ctrl is-primary" type="button" aria-label="Play/Pausa">❚❚</button>
-                    <button id="demo-next" class="demo-ctrl" type="button" aria-label="Siguiente">⏭</button>
+                  <div class="demo-transport-group">
+                    <div class="demo-transport">
+                      <button id="demo-prev" class="demo-ctrl" type="button" aria-label="Anterior">⏮</button>
+                      <button id="demo-play" class="demo-ctrl is-play" type="button" aria-label="Play">▶</button>
+                      <button id="demo-pause" class="demo-ctrl" type="button" aria-label="Pausa">❚❚</button>
+                      <button id="demo-stop" class="demo-ctrl" type="button" aria-label="Stop">■</button>
+                      <button id="demo-next" class="demo-ctrl" type="button" aria-label="Siguiente">⏭</button>
+                    </div>
+                    <span class="demo-ctrl demo-eject" aria-hidden="true">⏏</span>
                   </div>
                   <div class="demo-modes">
-                    <button id="demo-shuf" class="demo-mode-btn" type="button">SHUF</button>
-                    <button id="demo-rep" class="demo-mode-btn is-on" type="button">REP</button>
-                    <span class="demo-mode-btn is-on">EQ</span>
+                    <button id="demo-shuf" class="demo-mode-btn" type="button"><i class="mode-led"></i> SHUFFLE</button>
+                    <button id="demo-rep" class="demo-mode-btn is-on" type="button"><i class="mode-led"></i> RPT</button>
+                    <img class="demo-corner-logo" src="./wenvox-logo.png" alt="" width="20" height="20" />
                   </div>
                 </div>
 
-                <div class="demo-pl-tabs">
-                  <div class="demo-tab is-active">
-                    <span>mainlist</span>
-                    <span class="demo-tab-cnt">4</span>
+                <!-- Playlist Divider -->
+                <div class="demo-pl-divider" aria-hidden="true">
+                  <div class="demo-grooves"></div>
+                  <span>WENVOX PLAYLIST</span>
+                  <div class="demo-grooves"></div>
+                </div>
+
+                <!-- Search Capsule -->
+                <div class="demo-search-mock" aria-hidden="true">
+                  <span class="demo-search-globe">🌐</span>
+                  <span class="demo-search-ph" data-i18n="deck.search_ph">Buscar en YouTube o pegar enlace...</span>
+                  <span class="demo-search-go">⌕</span>
+                </div>
+
+                <!-- Playlist Tabs -->
+                <div class="demo-pl-tabs-row">
+                  <div class="demo-pl-tabs">
+                    <div class="demo-tab is-active">
+                      <span>mainlist</span>
+                      <span class="demo-tab-right"><span class="demo-tab-cnt">21</span> ▾</span>
+                    </div>
+                    <div class="demo-tab is-discover">
+                      <span>🔥 Descubrir</span>
+                      <span class="demo-tab-cnt is-orange">7</span>
+                    </div>
                   </div>
-                  <div class="demo-tab is-discover">
-                    <span>🔥 Descubrir</span>
-                    <span class="demo-tab-cnt">12</span>
+                  <div class="demo-pl-tools" aria-hidden="true">
+                    <span class="demo-tool-btn">+</span>
+                    <span class="demo-tool-btn is-fire">🔥</span>
                   </div>
                 </div>
 
                 <ul id="demo-tracklist" class="demo-tracklist"></ul>
+
+                <!-- Bottom Playlist Actions + Status Bar -->
+                <div class="demo-pl-footer">
+                  <div class="demo-pl-foot-btns" aria-hidden="true">
+                    <span>IMP</span>
+                    <span>EXP</span>
+                    <span class="is-dim">CLR</span>
+                  </div>
+                  <div id="demo-pl-total" class="demo-pl-total">01:42 / 18:21</div>
+                  <span class="demo-pl-jmp" aria-hidden="true">JMP</span>
+                </div>
+                <div class="demo-statusbar">
+                  <span id="demo-status-txt" data-i18n="deck.status_ready">Reproduciendo · Audio oficial</span>
+                  <span class="demo-ytdlp-ver">yt-dlp 2026.12</span>
+                </div>
               </div>
 
               <!-- Walkman Mini-Pill View -->
@@ -240,7 +310,7 @@
                 <span class="card-tag is-discover">🔥 DESCUBRIR</span>
                 <h3 data-i18n="disc.title">Radio inteligente: modo Estricto o Libre</h3>
                 <p data-i18n="disc.body">
-                  Elige una canción y WenAmp genera una radio curada con enfriamiento por artista y precarga instantánea. En <b>Estricto</b> detecta los tags del estilo automáticamente; en <b>Libre</b> te deja viajar canción a canción. Guarda tus hallazgos con <b>♪+</b>.
+                  Elige una canción y WenVox genera una radio curada con enfriamiento por artista y precarga instantánea. En <b>Estricto</b> detecta los tags del estilo automáticamente; en <b>Libre</b> te deja viajar canción a canción. Guarda tus hallazgos con <b>♪+</b>.
                 </p>
               </div>
 
@@ -313,34 +383,149 @@
           </div>
 
           <div class="feat-grid">
+            <!-- 1. Curated Search + Ghost Autocomplete -->
             <div class="feat-card reveal">
-              <div class="feat-icon">🔎</div>
+              <div class="feat-stage" id="anim-search" aria-hidden="true">
+                <div class="fs-search-bar">
+                  <span class="fs-search-ico">⌕</span>
+                  <span class="fs-search-text">
+                    <span id="fs-typed">tats</span><span id="fs-ghost" class="fs-ghost">uro yamashita</span><span class="fs-caret"></span>
+                  </span>
+                  <kbd id="fs-tab" class="fs-kbd">Tab</kbd>
+                </div>
+                <div class="fs-results" id="fs-results">
+                  <div class="fs-res-row is-official">
+                    <span class="fs-res-title">Tatsuro Yamashita — Sparkle</span>
+                    <span class="fs-badge-off" data-i18n="anim.official">AUDIO OFICIAL</span>
+                  </div>
+                  <div class="fs-res-row is-mv">
+                    <span class="fs-res-title">Sparkle (Official MV +48s intro)</span>
+                    <span class="fs-res-dur">05:02</span>
+                  </div>
+                </div>
+              </div>
               <h3 data-i18n="f1.title">Búsqueda curada + Autocompletado</h3>
               <p data-i18n="f1.body">Prioriza audio oficial y letras limpias frente a videoclips con intros eternas. Incluye autocompletado fantasma estilo terminal desde tu historial local.</p>
             </div>
+
+            <!-- 2. Global Media Keys & Bluetooth -->
             <div class="feat-card reveal">
-              <div class="feat-icon">🎧</div>
+              <div class="feat-stage" id="anim-media" aria-hidden="true">
+                <div class="fm-osd" id="fm-osd">
+                  <div class="fm-osd-top">
+                    <span class="fm-osd-tag">SMTC · Now Playing · MPRIS</span>
+                    <div class="fm-eq-bars" id="fm-eq-bars">
+                      <i></i><i></i><i></i><i></i><i></i>
+                    </div>
+                  </div>
+                  <div class="fm-osd-track" id="fm-track">Ride on Time — Tatsuro Yamashita</div>
+                </div>
+                <div class="fm-keys">
+                  <button type="button" class="fm-key" data-fm-key="prev" tabindex="-1">⏮</button>
+                  <button type="button" class="fm-key is-primary" data-fm-key="play" tabindex="-1">⏯</button>
+                  <button type="button" class="fm-key" data-fm-key="next" tabindex="-1">⏭</button>
+                </div>
+              </div>
               <h3 data-i18n="f2.title">Teclas multimedia y Bluetooth</h3>
               <p data-i18n="f2.body">Control nativo desde teclado, auriculares y panel del sistema (Windows SMTC, macOS Now Playing / AirPods y Linux MPRIS2) sin abrir la ventana.</p>
             </div>
+
+            <!-- 3. Real Playlists on Disk + Shuffle + JMP -->
             <div class="feat-card reveal">
-              <div class="feat-icon">📁</div>
+              <div class="feat-stage" id="anim-playlist" aria-hidden="true">
+                <div class="fp-head">
+                  <span class="fp-file">mainlist.wenvox.json</span>
+                  <div class="fp-pills">
+                    <span id="fp-shf" class="fp-pill">SHF</span>
+                    <span id="fp-jmp" class="fp-pill">J · JMP</span>
+                  </div>
+                </div>
+                <div class="fp-list" id="fp-list">
+                  <div class="fp-row" data-fp-id="0"><span>1.</span><em>Sparkle</em><b>04:14</b></div>
+                  <div class="fp-row" data-fp-id="1"><span>2.</span><em>Plastic Love</em><b>04:53</b></div>
+                  <div class="fp-row" data-fp-id="2"><span>3.</span><em>Instant Crush</em><b>05:37</b></div>
+                </div>
+              </div>
               <h3 data-i18n="f3.title">Playlists reales en disco</h3>
-              <p data-i18n="f3.body">Cada lista se guarda automáticamente en un archivo .wenamp.json limpio. Importa, exporta, mezcla con Shuffle real, salta con JMP (J) y detecta fuentes borradas.</p>
+              <p data-i18n="f3.body">Cada lista se guarda automáticamente en un archivo .wenvox.json limpio. Importa, exporta, mezcla con Shuffle real, salta con JMP (J) y detecta fuentes borradas.</p>
             </div>
+
+            <!-- 4. CSS Skins & Skin Packs -->
             <div class="feat-card reveal">
-              <div class="feat-icon">🎨</div>
+              <div class="feat-stage fs-skin-stage" id="anim-skins" data-preview-skin="classic" title="Clic para aplicar esta skin">
+                <div class="fsk-mini-win">
+                  <div class="fsk-bar">
+                    <span class="fsk-title">WENVOX</span>
+                    <span class="fsk-dots"><i></i><i></i><i></i></span>
+                  </div>
+                  <div class="fsk-body">
+                    <div class="fsk-lcd">
+                      <span class="fsk-time">02:41</span>
+                      <span class="fsk-bars"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                    </div>
+                    <div class="fsk-btns">
+                      <span>⏮</span><span>▶</span><span>⏭</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="fsk-caption">
+                  <span class="fsk-dots-nav" id="fsk-dots">
+                    <i class="is-active"></i><i></i><i></i><i></i>
+                  </span>
+                  <span id="fsk-label" class="fsk-label">Classic</span>
+                </div>
+              </div>
               <h3 data-i18n="f4.title">Skins CSS y Skin Packs</h3>
               <p data-i18n="f4.body">4 skins incluidas y soporte para carpetas Skin Pack con texturas, sprites y fuentes locales 100% offline y sandboxed. Crea las tuyas siguiendo nuestra guía.</p>
-              <a class="feat-link" href="https://github.com/Josewcab/WenAmp/blob/main/SKINS_GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="f4.link">Ver guía de Skins →</a>
+              <a class="feat-link" href="https://github.com/Josewcab/WenVox/blob/main/SKINS_GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="f4.link">Ver guía de Skins →</a>
             </div>
+
+            <!-- 5. 1-Click yt-dlp Updater + SHA-256 -->
             <div class="feat-card reveal">
-              <div class="feat-icon">⚡</div>
+              <div class="feat-stage" id="anim-updater" aria-hidden="true">
+                <div class="fu-top">
+                  <span class="fu-repo">github.com/yt-dlp</span>
+                  <span id="fu-btn" class="fu-btn" data-i18n="anim.update_btn">Actualizar</span>
+                </div>
+                <div class="fu-bar-wrap">
+                  <div id="fu-bar" class="fu-bar-fill"></div>
+                </div>
+                <div class="fu-foot">
+                  <span id="fu-status" class="fu-status">v2026.12 · SHA-256</span>
+                  <span id="fu-badge" class="fu-sha-badge" data-i18n="anim.sha_ok">✓ SHA-256 OK</span>
+                </div>
+              </div>
               <h3 data-i18n="f5.title">Motor yt-dlp actualizable en 1 clic</h3>
-              <p data-i18n="f5.body">Si YouTube cambia algo, actualiza el motor desde dentro de WenAmp contra GitHub oficial con verificación obligatoria SHA-256, sin consola ni reinstalar.</p>
+              <p data-i18n="f5.body">Si YouTube cambia algo, actualiza el motor desde dentro de WenVox contra GitHub oficial con verificación obligatoria SHA-256, sin consola ni reinstalar.</p>
             </div>
+
+            <!-- 6. True Privacy & Multi-Source -->
             <div class="feat-card reveal">
-              <div class="feat-icon">🔒</div>
+              <div class="feat-stage" id="anim-privacy" aria-hidden="true">
+                <div class="fpr-flow">
+                  <div class="fpr-sources">
+                    <span>YouTube</span>
+                    <span>SoundCloud</span>
+                    <span>Bandcamp</span>
+                    <span>FLAC · MP3</span>
+                  </div>
+                  <svg class="fpr-wires" viewBox="0 0 64 96" preserveAspectRatio="none">
+                    <path class="fpr-wire" d="M0 12 C28 12, 34 48, 64 48" />
+                    <path class="fpr-wire" d="M0 36 C26 36, 36 48, 64 48" />
+                    <path class="fpr-wire" d="M0 60 C26 60, 36 48, 64 48" />
+                    <path class="fpr-wire" d="M0 84 C28 84, 34 48, 64 48" />
+                    <path class="fpr-pulse p1" d="M0 12 C28 12, 34 48, 64 48" />
+                    <path class="fpr-pulse p2" d="M0 36 C26 36, 36 48, 64 48" />
+                    <path class="fpr-pulse p3" d="M0 60 C26 60, 36 48, 64 48" />
+                    <path class="fpr-pulse p4" d="M0 84 C28 84, 34 48, 64 48" />
+                  </svg>
+                  <div class="fpr-node">
+                    <span class="fpr-led"></span>
+                    <strong>127.0.0.1</strong>
+                    <small data-i18n="anim.zero_track">0 cuentas · 0 cookies</small>
+                  </div>
+                </div>
+              </div>
               <h3 data-i18n="f6.title">Privacidad real y multi-fuente</h3>
               <p data-i18n="f6.body">Reproduce YouTube, SoundCloud, Bandcamp y archivos locales (MP3, FLAC, WAV, OGG, M4A, OPUS). Cero cuentas, cero cookies, proxy exclusivo en 127.0.0.1.</p>
             </div>
@@ -368,10 +553,10 @@
                 <span class="os-arch">Windows 10 / 11 (64-bit)</span>
               </div>
               <div class="dl-card-btns">
-                <a id="dl-win-exe" class="btn-primary btn-full" href="https://github.com/Josewcab/WenAmp/releases/latest">
+                <a id="dl-win-exe" class="btn-primary btn-full" href="https://github.com/Josewcab/WenVox/releases/latest">
                   <span data-i18n="dl.win_exe">Instalador (.exe)</span>
                 </a>
-                <a id="dl-win-zip" class="btn-secondary btn-full" href="https://github.com/Josewcab/WenAmp/releases/latest">
+                <a id="dl-win-zip" class="btn-secondary btn-full" href="https://github.com/Josewcab/WenVox/releases/latest">
                   <span data-i18n="dl.win_zip">Versión Portable (.zip)</span>
                 </a>
               </div>
@@ -386,11 +571,11 @@
                 <span class="os-arch">Apple Silicon (M1–M4) &amp; Intel</span>
               </div>
               <div class="dl-card-btns">
-                <a id="dl-mac-dmg" class="btn-primary btn-full" href="https://github.com/Josewcab/WenAmp/releases/latest">
+                <a id="dl-mac-dmg" class="btn-primary btn-full" href="https://github.com/Josewcab/WenVox/releases/latest">
                   <span data-i18n="dl.mac_dmg">Universal (.dmg)</span>
                 </a>
               </div>
-              <p class="dl-note" data-i18n="dl.mac_note">Arrastra WenAmp a Aplicaciones. Ver paso de apertura abajo la primera vez.</p>
+              <p class="dl-note" data-i18n="dl.mac_note">Arrastra WenVox a Aplicaciones. Ver paso de apertura abajo la primera vez.</p>
             </div>
 
             <!-- Linux -->
@@ -401,10 +586,10 @@
                 <span class="os-arch">x86_64 · AppImage &amp; Debian/Ubuntu</span>
               </div>
               <div class="dl-card-btns">
-                <a id="dl-lin-appimage" class="btn-primary btn-full" href="https://github.com/Josewcab/WenAmp/releases/latest">
+                <a id="dl-lin-appimage" class="btn-primary btn-full" href="https://github.com/Josewcab/WenVox/releases/latest">
                   <span data-i18n="dl.lin_appimage">Descargar .AppImage</span>
                 </a>
-                <a id="dl-lin-deb" class="btn-secondary btn-full" href="https://github.com/Josewcab/WenAmp/releases/latest">
+                <a id="dl-lin-deb" class="btn-secondary btn-full" href="https://github.com/Josewcab/WenVox/releases/latest">
                   <span data-i18n="dl.lin_deb">Paquete .deb</span>
                 </a>
               </div>
@@ -413,7 +598,7 @@
           </div>
 
           <div class="dl-all-link">
-            <a href="https://github.com/Josewcab/WenAmp/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.all_releases">
+            <a href="https://github.com/Josewcab/WenVox/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.all_releases">
               Ver historial de versiones y notas de lanzamiento en GitHub →
             </a>
           </div>
@@ -427,7 +612,7 @@
             <span class="section-kicker" data-i18n="sec.trust_kicker">PRIMERA VEZ AL ABRIRLO</span>
             <h2 class="section-title" data-i18n="sec.trust_title">Sin sustos con los avisos del sistema</h2>
             <p class="section-sub" data-i18n="sec.trust_sub">
-              WenAmp es un proyecto independiente, gratuito y 100% open source sin certificado comercial de pago. Por eso Windows y macOS muestran un aviso la primera vez:
+              WenVox es un proyecto independiente, gratuito y 100% open source sin certificado comercial de pago. Por eso Windows y macOS muestran un aviso la primera vez:
             </p>
           </div>
 
@@ -443,11 +628,11 @@
             <div class="trust-card reveal">
               <h3>macOS (Gatekeeper)</h3>
               <ol class="trust-steps">
-                <li data-i18n="trust.mac1">Abre el <b>.dmg</b> y arrastra <b>WenAmp</b> a la carpeta <b>Aplicaciones</b>.</li>
+                <li data-i18n="trust.mac1">Abre el <b>.dmg</b> y arrastra <b>WenVox</b> a la carpeta <b>Aplicaciones</b>.</li>
                 <li data-i18n="trust.mac2">Abre <b>Terminal</b> y ejecuta una sola vez este comando para quitar la cuarentena:</li>
               </ol>
               <div class="cmd-box">
-                <code id="mac-xattr-cmd">xattr -cr /Applications/WenAmp.app</code>
+                <code id="mac-xattr-cmd">xattr -cr /Applications/WenVox.app</code>
                 <button id="copy-mac-cmd" class="copy-btn" type="button" data-i18n="trust.copy">Copiar</button>
               </div>
             </div>
@@ -459,14 +644,14 @@
     <footer class="site-footer">
       <div class="container footer-inner">
         <div class="footer-brand">
-          <img src="./wenamp-logo.png" alt="WenAmp" width="20" height="20" />
-          <span><b>WenAmp</b> · MIT License</span>
+          <img src="./wenvox-logo.png" alt="WenVox" width="20" height="20" />
+          <span><b>WenVox</b> · MIT License</span>
         </div>
         <div class="footer-links">
-          <a href="https://github.com/Josewcab/WenAmp" target="_blank" rel="noopener noreferrer">GitHub</a>
-          <a href="https://github.com/Josewcab/WenAmp/releases" target="_blank" rel="noopener noreferrer" data-i18n="footer.releases">Releases</a>
-          <a href="https://github.com/Josewcab/WenAmp/blob/main/SKINS_GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.skins">Guía de Skins</a>
-          <a href="https://github.com/Josewcab/WenAmp/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.issues">Reportar fallo</a>
+          <a href="https://github.com/Josewcab/WenVox" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/Josewcab/WenVox/releases" target="_blank" rel="noopener noreferrer" data-i18n="footer.releases">Releases</a>
+          <a href="https://github.com/Josewcab/WenVox/blob/main/SKINS_GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.skins">Guía de Skins</a>
+          <a href="https://github.com/Josewcab/WenVox/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.issues">Reportar fallo</a>
         </div>
         <p class="footer-disclaimer" data-i18n="footer.disclaimer">
           Proyecto independiente de código abierto inspirado en los reproductores clásicos de los 2000. No afiliado con Winamp, YouTube ni Google.

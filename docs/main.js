@@ -1,19 +1,20 @@
 (() => {
-  const REPO = "Josewcab/WenAmp";
+  const REPO = "Josewcab/WenVox";
   const FALLBACK_RELEASE_URL = `https://github.com/${REPO}/releases/latest`;
 
   // ---- Bilingual Copy (ES / EN) ----
   const STRINGS = {
     es: {
-      "nav.features": "Funciones",
+      "nav.features": "Características",
       "nav.discover": "Descubrir",
       "nav.skins": "Skins",
       "nav.download": "Descargar",
       "nav.first_run": "Primera vez",
       "hero.eyebrow": "RUST + TAURI V2 · OPEN SOURCE · WINDOWS · MACOS · LINUX",
       "hero.title": 'Vuelve a escuchar música<br /><span class="accent-text">como antes.</span>',
-      "hero.subtitle": "El reproductor de escritorio de los 2000, traído al presente: abre tus listas, ajusta el ecualizador y reproduce YouTube, SoundCloud, Bandcamp o tus archivos locales sin cortes, sin cuentas y sin depender del navegador.",
-      "hero.dl_default": "Descargar WenAmp",
+      "hero.subtitle": "El reproductor de escritorio de los 2000, traído al presente: abre tus listas, ajusta el ecualizador y escucha tu música sin cortes, sin cuentas y sin depender del navegador.",
+      "hero.src_local": "MP3 · FLAC · Local",
+      "hero.dl_default": "Descargar WenVox",
       "hero.dl_win": "Descargar para Windows (.exe)",
       "hero.dl_mac": "Descargar para macOS (.dmg)",
       "hero.dl_lin": "Descargar para Linux (.AppImage)",
@@ -29,7 +30,7 @@
       "sec.showcase_kicker": "HECHO PARA ESCUCHAR SIN DISTRACCIONES",
       "sec.showcase_title": "Estética de los 2000. Motor inteligente de hoy.",
       "disc.title": "Radio inteligente: modo Estricto o Libre",
-      "disc.body": "Elige una canción y WenAmp genera una radio curada con enfriamiento por artista y precarga instantánea. En Estricto detecta los tags del estilo automáticamente; en Libre te deja viajar canción a canción. Guarda tus hallazgos con ♪+.",
+      "disc.body": "Elige una canción y WenVox genera una radio curada con enfriamiento por artista y precarga instantánea. En Estricto detecta los tags del estilo automáticamente; en Libre te deja viajar canción a canción. Guarda tus hallazgos con ♪+.",
       "disc.strict": "Estricto",
       "disc.free": "Libre",
       "disc.try_click": "Pulsa ♪+ en cualquier tema para ver el efecto 16-bit",
@@ -43,14 +44,20 @@
       "f2.title": "Teclas multimedia y Bluetooth",
       "f2.body": "Control nativo desde teclado, auriculares y panel del sistema (Windows SMTC, macOS Now Playing / AirPods y Linux MPRIS2) sin abrir la ventana.",
       "f3.title": "Playlists reales en disco",
-      "f3.body": "Cada lista se guarda automáticamente en un archivo .wenamp.json limpio. Importa, exporta, mezcla con Shuffle real, salta con JMP (J) y detecta fuentes borradas.",
+      "f3.body": "Cada lista se guarda automáticamente en un archivo .wenvox.json limpio. Importa, exporta, mezcla con Shuffle real, salta con JMP (J) y detecta fuentes borradas.",
       "f4.title": "Skins CSS y Skin Packs",
       "f4.body": "4 skins incluidas y soporte para carpetas Skin Pack con texturas, sprites y fuentes locales 100% offline y sandboxed. Crea las tuyas siguiendo nuestra guía.",
       "f4.link": "Ver guía de Skins →",
       "f5.title": "Motor yt-dlp actualizable en 1 clic",
-      "f5.body": "Si YouTube cambia algo, actualiza el motor desde dentro de WenAmp contra GitHub oficial con verificación obligatoria SHA-256, sin consola ni reinstalar.",
+      "f5.body": "Si YouTube cambia algo, actualiza el motor desde dentro de WenVox contra GitHub oficial con verificación obligatoria SHA-256, sin consola ni reinstalar.",
       "f6.title": "Privacidad real y multi-fuente",
       "f6.body": "Reproduce YouTube, SoundCloud, Bandcamp y archivos locales (MP3, FLAC, WAV, OGG, M4A, OPUS). Cero cuentas, cero cookies, proxy exclusivo en 127.0.0.1.",
+      "anim.official": "AUDIO OFICIAL",
+      "anim.update_btn": "Actualizar",
+      "anim.sha_ok": "✓ SHA-256 OK",
+      "anim.zero_track": "0 cuentas · 0 cookies",
+      "deck.search_ph": "Buscar en YouTube o pegar enlace...",
+      "deck.status_ready": "Reproduciendo · Audio oficial",
       "sec.dl_kicker": "DESCARGA GRATUITA · COMPILADO EN PÚBLICO",
       "sec.dl_title": "Elige tu sistema operativo",
       "sec.dl_sub": "Todos los instaladores se compilan automáticamente en GitHub Actions desde el código fuente abierto.",
@@ -59,17 +66,17 @@
       "dl.win_zip": "Versión Portable (.zip)",
       "dl.win_note": "La versión portable guarda tus playlists dentro de la misma carpeta (ideal para USB).",
       "dl.mac_dmg": "Universal (.dmg)",
-      "dl.mac_note": "Arrastra WenAmp a Aplicaciones. Ver paso de apertura abajo la primera vez.",
+      "dl.mac_note": "Arrastra WenVox a Aplicaciones. Ver paso de apertura abajo la primera vez.",
       "dl.lin_appimage": "Descargar .AppImage",
       "dl.lin_deb": "Paquete .deb",
       "dl.lin_note": "Incluye plugins de audio GStreamer y soporte nativo MPRIS2.",
       "dl.all_releases": "Ver historial de versiones y notas de lanzamiento en GitHub →",
       "sec.trust_kicker": "PRIMERA VEZ AL ABRIRLO",
       "sec.trust_title": "Sin sustos con los avisos del sistema",
-      "sec.trust_sub": "WenAmp es un proyecto independiente, gratuito y 100% open source sin certificado comercial de pago. Por eso Windows y macOS muestran un aviso la primera vez:",
+      "sec.trust_sub": "WenVox es un proyecto independiente, gratuito y 100% open source sin certificado comercial de pago. Por eso Windows y macOS muestran un aviso la primera vez:",
       "trust.win1": "Al abrir el instalador o el ejecutable, haz clic en «Más información».",
       "trust.win2": "Pulsa «Ejecutar de todas formas». Solo te lo pedirá la primera vez.",
-      "trust.mac1": "Abre el .dmg y arrastra WenAmp a la carpeta Aplicaciones.",
+      "trust.mac1": "Abre el .dmg y arrastra WenVox a la carpeta Aplicaciones.",
       "trust.mac2": "Abre Terminal y ejecuta una sola vez este comando para quitar la cuarentena:",
       "trust.copy": "Copiar",
       "trust.copied": "¡Copiado!",
@@ -86,8 +93,9 @@
       "nav.first_run": "First launch",
       "hero.eyebrow": "RUST + TAURI V2 · OPEN SOURCE · WINDOWS · MACOS · LINUX",
       "hero.title": 'Listen to music<br /><span class="accent-text">the way it used to feel.</span>',
-      "hero.subtitle": "The 2000s desktop player, brought to today: open your playlists, dial in the EQ, and play YouTube, SoundCloud, Bandcamp or local files without interruptions, accounts, or a heavy browser.",
-      "hero.dl_default": "Download WenAmp",
+      "hero.subtitle": "The 2000s desktop player, brought to today: open your playlists, dial in the EQ, and listen without interruptions, accounts, or a heavy browser.",
+      "hero.src_local": "MP3 · FLAC · Local",
+      "hero.dl_default": "Download WenVox",
       "hero.dl_win": "Download for Windows (.exe)",
       "hero.dl_mac": "Download for macOS (.dmg)",
       "hero.dl_lin": "Download for Linux (.AppImage)",
@@ -103,7 +111,7 @@
       "sec.showcase_kicker": "BUILT TO LISTEN WITHOUT DISTRACTIONS",
       "sec.showcase_title": "2000s hardware soul. Modern music engine.",
       "disc.title": "Smart radio: Strict or Free mode",
-      "disc.body": "Pick any song and WenAmp builds a curated radio with artist cooldown and instant prefetch. Strict mode locks onto your song's style using consensus tags; Free mode drifts organically song to song. Save gems with ♪+.",
+      "disc.body": "Pick any song and WenVox builds a curated radio with artist cooldown and instant prefetch. Strict mode locks onto your song's style using consensus tags; Free mode drifts organically song to song. Save gems with ♪+.",
       "disc.strict": "Strict",
       "disc.free": "Free",
       "disc.try_click": "Click ♪+ on any track to trigger the 16-bit ember effect",
@@ -117,14 +125,20 @@
       "f2.title": "Global media keys & Bluetooth",
       "f2.body": "Native hardware controls from keyboards, headsets and OS flyouts (Windows SMTC, macOS Now Playing / AirPods, Linux MPRIS2) while minimized.",
       "f3.title": "Real playlists on disk",
-      "f3.body": "Each playlist auto-saves to its own clean .wenamp.json file. Import, export, true Fisher-Yates Shuffle, JMP (J) quick-jump, and removed-source badges.",
+      "f3.body": "Each playlist auto-saves to its own clean .wenvox.json file. Import, export, true Fisher-Yates Shuffle, JMP (J) quick-jump, and removed-source badges.",
       "f4.title": "CSS Skins & Folder Skin Packs",
       "f4.body": "4 built-in skins plus sandboxed community Skin Packs with local textures, sprites and pixel fonts — 100% offline. Build your own with our guide.",
       "f4.link": "Read the Skins Guide →",
       "f5.title": "1-click official yt-dlp updater",
-      "f5.body": "Whenever YouTube changes, update the engine inside WenAmp directly from official GitHub Releases with mandatory SHA-256 verification.",
+      "f5.body": "Whenever YouTube changes, update the engine inside WenVox directly from official GitHub Releases with mandatory SHA-256 verification.",
       "f6.title": "True privacy & multi-source",
       "f6.body": "Plays YouTube, SoundCloud, Bandcamp and local audio (MP3, FLAC, WAV, OGG, M4A, OPUS). Zero accounts, zero cookies, localhost-only 127.0.0.1 proxy.",
+      "anim.official": "OFFICIAL AUDIO",
+      "anim.update_btn": "Update",
+      "anim.sha_ok": "✓ SHA-256 OK",
+      "anim.zero_track": "0 accounts · 0 cookies",
+      "deck.search_ph": "Search YouTube or paste a link...",
+      "deck.status_ready": "Playing · Official audio",
       "sec.dl_kicker": "FREE DOWNLOAD · PUBLIC CI BUILDS",
       "sec.dl_title": "Pick your operating system",
       "sec.dl_sub": "Every installer is built automatically in public on GitHub Actions straight from the open-source code.",
@@ -133,17 +147,17 @@
       "dl.win_zip": "Portable ZIP (.zip)",
       "dl.win_note": "Portable edition stores playlists right inside its own folder (great for USB drives).",
       "dl.mac_dmg": "Universal (.dmg)",
-      "dl.mac_note": "Drag WenAmp into Applications. See the 1-time launch command below.",
+      "dl.mac_note": "Drag WenVox into Applications. See the 1-time launch command below.",
       "dl.lin_appimage": "Download .AppImage",
       "dl.lin_deb": "Debian / Ubuntu (.deb)",
       "dl.lin_note": "Bundles GStreamer audio plugins and native MPRIS2 desktop integration.",
       "dl.all_releases": "Browse release history and changelogs on GitHub →",
       "sec.trust_kicker": "FIRST LAUNCH",
       "sec.trust_title": "No surprises with OS security prompts",
-      "sec.trust_sub": "WenAmp is an independent, free, 100% open-source app without paid commercial signing certificates, so Windows and macOS show a first-run prompt:",
+      "sec.trust_sub": "WenVox is an independent, free, 100% open-source app without paid commercial signing certificates, so Windows and macOS show a first-run prompt:",
       "trust.win1": "When opening the installer or executable, click «More info».",
       "trust.win2": "Click «Run anyway». Windows only asks the first time.",
-      "trust.mac1": "Open the .dmg and drag WenAmp into your Applications folder.",
+      "trust.mac1": "Open the .dmg and drag WenVox into your Applications folder.",
       "trust.mac2": "Open Terminal and run this command once to clear the download quarantine:",
       "trust.copy": "Copy",
       "trust.copied": "Copied!",
@@ -179,11 +193,15 @@
   });
 
   // ---- Live Multi-Skin Switcher (syncs whole page + interactive deck!) ----
+  const elDemoSkinSelect = document.getElementById("demo-skin-select");
   function setSkin(skinId) {
     document.documentElement.setAttribute("data-skin", skinId);
     document.querySelectorAll("[data-skin-pick]").forEach((btn) => {
       btn.classList.toggle("is-active", btn.getAttribute("data-skin-pick") === skinId);
     });
+    if (elDemoSkinSelect && elDemoSkinSelect.value !== skinId) {
+      elDemoSkinSelect.value = skinId;
+    }
     drawEqCurve();
   }
 
@@ -194,13 +212,18 @@
     });
   });
 
-  // ---- Interactive Live WenAmp Deck ----
+  elDemoSkinSelect?.addEventListener("change", () => {
+    if (elDemoSkinSelect.value) setSkin(elDemoSkinSelect.value);
+  });
+
+  // ---- Interactive Live WenVox Deck ----
   const DEMO_TRACKS = [
-    { title: "Tatsuro Yamashita - Ride on Time (1980)", dur: 257, kbps: 130 },
-    { title: "Mariya Takeuchi - Plastic Love", dur: 295, kbps: 134 },
-    { title: "Daft Punk - Instant Crush (feat. Julian Casablancas)", dur: 337, kbps: 142 },
-    { title: "Soda Stereo - De Música Ligera", dur: 212, kbps: 129 },
+    { title: "Tatsuro Yamashita - Ride on Time (1980)", artist: "Tatsuro Yamashita", dur: 257, kbps: 130 },
+    { title: "Mariya Takeuchi - Plastic Love", artist: "Mariya Takeuchi", dur: 295, kbps: 134 },
+    { title: "Daft Punk - Instant Crush (feat. Julian Casablancas)", artist: "Daft Punk", dur: 337, kbps: 142 },
+    { title: "Soda Stereo - De Música Ligera", artist: "Soda Stereo", dur: 212, kbps: 129 },
   ];
+  const DEMO_TOTAL_DUR = DEMO_TRACKS.reduce((acc, tr) => acc + tr.dur, 0);
 
   const demo = {
     idx: 0,
@@ -218,8 +241,13 @@
   const elDemoClockMode = document.getElementById("demo-clock-mode");
   const elDemoMarquee = document.getElementById("demo-marquee");
   const elDemoKbps = document.getElementById("demo-kbps");
+  const elDemoSeekTrack = document.getElementById("demo-seek-track");
   const elDemoSeekFill = document.getElementById("demo-seek-fill");
+  const elDemoSeekThumb = document.getElementById("demo-seek-thumb");
   const elDemoPlay = document.getElementById("demo-play");
+  const elDemoPause = document.getElementById("demo-pause");
+  const elDemoPlayTri = document.getElementById("demo-play-tri");
+  const elDemoPlTotal = document.getElementById("demo-pl-total");
   const elDemoLed = document.getElementById("demo-led");
   const elDemoDeck = document.getElementById("demo-deck");
   const elDemoMiniPill = document.getElementById("demo-mini-pill");
@@ -240,10 +268,21 @@
     DEMO_TRACKS.forEach((tr, i) => {
       const li = document.createElement("li");
       li.className = "demo-track" + (i === demo.idx ? " is-active" : "");
-      const left = document.createElement("span");
+      const left = document.createElement("div");
       left.className = "demo-track-left";
-      left.innerHTML = `<span>${i + 1}.</span><span class="demo-track-name"></span>`;
-      left.querySelector(".demo-track-name").textContent = tr.title;
+      const num = document.createElement("span");
+      num.className = "demo-track-num";
+      num.textContent = `${i + 1}.`;
+      const lines = document.createElement("div");
+      lines.className = "demo-track-lines";
+      const name = document.createElement("span");
+      name.className = "demo-track-name";
+      name.textContent = tr.title;
+      const artist = document.createElement("span");
+      artist.className = "demo-track-artist";
+      artist.textContent = tr.artist;
+      lines.append(name, artist);
+      left.append(num, lines);
       const dur = document.createElement("span");
       dur.className = "demo-track-dur";
       dur.textContent = fmtTime(tr.dur);
@@ -259,9 +298,10 @@
     if (elDemoKbps) elDemoKbps.textContent = String(tr.kbps);
     if (elMiniTitle) elMiniTitle.textContent = tr.title;
 
-    const glyph = demo.playing ? "❚❚" : "▶";
-    if (elDemoPlay) elDemoPlay.textContent = glyph;
-    if (elMiniPlay) elMiniPlay.textContent = glyph;
+    if (elDemoPlay) elDemoPlay.classList.toggle("is-active", demo.playing);
+    if (elDemoPause) elDemoPause.classList.toggle("is-active", !demo.playing);
+    if (elDemoPlayTri) elDemoPlayTri.textContent = demo.playing ? "▶" : "❚❚";
+    if (elMiniPlay) elMiniPlay.textContent = demo.playing ? "❚❚" : "▶";
     if (elDemoLed) elDemoLed.classList.toggle("playing", demo.playing);
 
     let clockStr = fmtTime(demo.elapsed);
@@ -278,9 +318,11 @@
     if (elDemoClock) elDemoClock.textContent = clockStr;
     if (elDemoClockMode) elDemoClockMode.textContent = modeStr;
     if (elMiniTime) elMiniTime.textContent = `${fmtTime(demo.elapsed)} / ${fmtTime(tr.dur)}`;
-    if (elDemoSeekFill) {
-      elDemoSeekFill.style.width = `${Math.min(100, Math.max(0, (demo.elapsed / tr.dur) * 100))}%`;
-    }
+    if (elDemoPlTotal) elDemoPlTotal.textContent = `${fmtTime(demo.elapsed)} / ${fmtTime(DEMO_TOTAL_DUR)}`;
+
+    const pct = Math.min(100, Math.max(0, (demo.elapsed / tr.dur) * 100));
+    if (elDemoSeekFill) elDemoSeekFill.style.width = `${pct}%`;
+    if (elDemoSeekThumb) elDemoSeekThumb.style.left = `${pct}%`;
   }
 
   function selectDemoTrack(i) {
@@ -306,7 +348,22 @@
   }
 
   document.getElementById("demo-play")?.addEventListener("click", () => {
+    demo.playing = true;
+    syncDemoUI();
+  });
+  document.getElementById("demo-pause")?.addEventListener("click", () => {
     demo.playing = !demo.playing;
+    syncDemoUI();
+  });
+  document.getElementById("demo-stop")?.addEventListener("click", () => {
+    demo.playing = false;
+    demo.elapsed = 0;
+    syncDemoUI();
+  });
+  elDemoSeekTrack?.addEventListener("click", (ev) => {
+    const rect = elDemoSeekTrack.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
+    demo.elapsed = Math.round(ratio * DEMO_TRACKS[demo.idx].dur);
     syncDemoUI();
   });
   document.getElementById("mini-demo-play")?.addEventListener("click", () => {
@@ -344,12 +401,12 @@
     }
   }, 1000);
 
-  // ---- Procedural Winamp Canvas Visualizer (Full + Mini) ----
+  // ---- Procedural Retro Spectrum Canvas Visualizer (Full + Mini) ----
   const visCanvas = document.getElementById("demo-vis");
   const miniVisCanvas = document.getElementById("mini-demo-vis");
   const visCtx = visCanvas?.getContext("2d");
   const miniVisCtx = miniVisCanvas?.getContext("2d");
-  const BAR_COUNT = 28;
+  const BAR_COUNT = 18;
   const barVals = new Float32Array(BAR_COUNT);
   const barPeaks = new Float32Array(BAR_COUNT);
 
@@ -391,8 +448,8 @@
       visCtx.clearRect(0, 0, w, h);
 
       if (demo.visMode === "bars") {
-        const gap = 3;
-        const bw = Math.floor((w - gap * (BAR_COUNT - 1)) / BAR_COUNT);
+        const gap = 2;
+        const bw = Math.max(3, Math.floor((w - gap * (BAR_COUNT - 1)) / BAR_COUNT));
         const grad = visCtx.createLinearGradient(0, h, 0, 0);
         grad.addColorStop(0, cBar);
         grad.addColorStop(0.65, cMid);
@@ -715,7 +772,7 @@
   // ---- Copy macOS xattr Command ----
   document.getElementById("copy-mac-cmd")?.addEventListener("click", (ev) => {
     const btn = ev.currentTarget;
-    const cmd = document.getElementById("mac-xattr-cmd")?.textContent || "xattr -cr /Applications/WenAmp.app";
+    const cmd = document.getElementById("mac-xattr-cmd")?.textContent || "xattr -cr /Applications/WenVox.app";
     navigator.clipboard?.writeText(cmd).then(() => {
       btn.textContent = t("trust.copied");
       setTimeout(() => {
@@ -738,6 +795,308 @@
   );
   document.querySelectorAll(".reveal").forEach((node) => io.observe(node));
 
+  // ---- Feature Card Mini-UI Animations ----
+  function initFeatureCardAnimations() {
+    const featuresSection = document.getElementById("features");
+    if (!featuresSection) return;
+
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    let inView = false;
+
+    // 1. Curated Search + Ghost Autocomplete
+    const fsTyped = document.getElementById("fs-typed");
+    const fsGhost = document.getElementById("fs-ghost");
+    const fsTab = document.getElementById("fs-tab");
+    const fsResults = document.getElementById("fs-results");
+    const searchFrames = [
+      { typed: "ta", ghost: "tsuro yamashita", tab: false, res: false },
+      { typed: "tats", ghost: "uro yamashita", tab: false, res: false },
+      { typed: "tats", ghost: "uro yamashita", tab: true, res: false },
+      { typed: "tatsuro yamashita", ghost: "", tab: false, res: true },
+      { typed: "tatsuro yamashita", ghost: "", tab: false, res: true },
+      { typed: "tatsuro yamashita", ghost: "", tab: false, res: true },
+    ];
+    let searchStep = 3;
+    function applySearchFrame(step) {
+      const f = searchFrames[step % searchFrames.length];
+      if (fsTyped) fsTyped.textContent = f.typed;
+      if (fsGhost) {
+        fsGhost.textContent = f.ghost;
+        fsGhost.classList.toggle("is-hidden", !f.ghost);
+      }
+      if (fsTab) fsTab.classList.toggle("is-hit", f.tab);
+      if (fsResults) fsResults.classList.toggle("is-shown", f.res);
+    }
+
+    // 2. Global Media Keys & OS Flyout
+    const fmOsd = document.getElementById("fm-osd");
+    const fmTrack = document.getElementById("fm-track");
+    const fmKeys = Array.from(document.querySelectorAll("[data-fm-key]"));
+    const fmTracks = [
+      "Ride on Time — Tatsuro Yamashita",
+      "Plastic Love — Mariya Takeuchi",
+      "Instant Crush — Daft Punk",
+    ];
+    let fmIdx = 0;
+    let fmPaused = false;
+    let fmStep = 0;
+
+    function pulseFmKey(action) {
+      const btn = fmKeys.find((b) => b.dataset.fmKey === action);
+      if (!btn) return;
+      btn.classList.add("is-pressed");
+      setTimeout(() => btn.classList.remove("is-pressed"), 240);
+    }
+
+    function triggerFmAction(action) {
+      pulseFmKey(action);
+      if (action === "play") {
+        fmPaused = !fmPaused;
+      } else if (action === "next") {
+        fmIdx = (fmIdx + 1) % fmTracks.length;
+        fmPaused = false;
+      } else if (action === "prev") {
+        fmIdx = (fmIdx - 1 + fmTracks.length) % fmTracks.length;
+        fmPaused = false;
+      }
+      if (fmOsd) fmOsd.classList.toggle("is-paused", fmPaused);
+      if (fmTrack) fmTrack.textContent = fmTracks[fmIdx];
+    }
+
+    fmKeys.forEach((btn) => {
+      btn.addEventListener("click", () => triggerFmAction(btn.dataset.fmKey));
+    });
+
+    // 3. Playlists on Disk + Shuffle + JMP
+    const fpShf = document.getElementById("fp-shf");
+    const fpJmp = document.getElementById("fp-jmp");
+    const fpRows = Array.from(document.querySelectorAll("#fp-list .fp-row"));
+    const fpOrders = [
+      [0, 1, 2],
+      [2, 0, 1],
+      [1, 2, 0],
+    ];
+    let fpPhase = 0;
+
+    function applyPlaylistOrder(order, { shf = false, jmpId = -1 } = {}) {
+      if (fpShf) fpShf.classList.toggle("is-on", shf);
+      if (fpJmp) fpJmp.classList.toggle("is-on", jmpId >= 0);
+      order.forEach((rowId, slotIdx) => {
+        const row = fpRows[rowId];
+        if (!row) return;
+        row.style.transform = `translateY(${slotIdx * 26}px)`;
+        const num = row.querySelector("span");
+        if (num) num.textContent = `${slotIdx + 1}.`;
+        row.classList.toggle("is-jmp", rowId === jmpId);
+      });
+    }
+
+    // 4. Skins Auto-Preview (clickable to apply live skin to the entire page!)
+    const fskStage = document.getElementById("anim-skins");
+    const fskLabel = document.getElementById("fsk-label");
+    const fskDots = Array.from(document.querySelectorAll("#fsk-dots i"));
+    const skinCycle = [
+      { id: "classic", name: "Classic" },
+      { id: "minimal-dark", name: "Minimal Dark" },
+      { id: "retro-amber", name: "Retro Amber" },
+      { id: "paper-light", name: "Paper Light" },
+    ];
+    let skinStep = 0;
+
+    function applySkinPreview(idx) {
+      const s = skinCycle[idx % skinCycle.length];
+      if (fskStage) fskStage.dataset.previewSkin = s.id;
+      if (fskLabel) fskLabel.textContent = s.name;
+      fskDots.forEach((d, i) => d.classList.toggle("is-active", i === idx % skinCycle.length));
+    }
+
+    fskStage?.addEventListener("click", () => {
+      const activePreview = fskStage.dataset.previewSkin || "classic";
+      setSkin(activePreview);
+      skinStep = (skinStep + 1) % skinCycle.length;
+      applySkinPreview(skinStep);
+    });
+
+    // 5. 1-Click yt-dlp Updater + SHA-256
+    const fuBtn = document.getElementById("fu-btn");
+    const fuBar = document.getElementById("fu-bar");
+    const fuStatus = document.getElementById("fu-status");
+    const fuBadge = document.getElementById("fu-badge");
+    const updaterSteps = [
+      { click: false, pct: 0, text: "github.com/yt-dlp · ready", ok: false },
+      { click: true, pct: 28, text: "yt-dlp.exe · 28%", ok: false },
+      { click: false, pct: 76, text: "yt-dlp.exe · 76%", ok: false },
+      { click: false, pct: 100, text: "sha256:9f2a…c81e", ok: true },
+      { click: false, pct: 100, text: "sha256:9f2a…c81e", ok: true },
+    ];
+    let fuStep = 3;
+
+    function applyUpdaterFrame(step) {
+      const f = updaterSteps[step % updaterSteps.length];
+      if (fuBtn) fuBtn.classList.toggle("is-clicking", f.click);
+      if (fuBar) fuBar.style.width = `${f.pct}%`;
+      if (fuStatus) fuStatus.textContent = f.text;
+      if (fuBadge) fuBadge.classList.toggle("is-verified", f.ok);
+    }
+
+    // Initial photogenic resting frame (also what reduced-motion users see)
+    applySearchFrame(3);
+    applyPlaylistOrder(fpOrders[0], { shf: false, jmpId: 1 });
+    applySkinPreview(0);
+    applyUpdaterFrame(3);
+
+    if (reduceMotion) return;
+
+    const featIo = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => {
+          inView = e.isIntersecting;
+        });
+      },
+      { threshold: 0.08 }
+    );
+    featIo.observe(featuresSection);
+
+    // Master paced tick every 900ms — staggered per card so the grid feels alive, never chaotic
+    let tick = 0;
+    setInterval(() => {
+      if (!inView || document.hidden) return;
+      tick++;
+
+      // Search: advances every 900ms
+      searchStep = (searchStep + 1) % searchFrames.length;
+      applySearchFrame(searchStep);
+
+      // Updater: advances every 900ms (offset by 2)
+      fuStep = (fuStep + 1) % updaterSteps.length;
+      applyUpdaterFrame(fuStep);
+
+      // Playlist Shuffle / JMP: every 1.8s
+      if (tick % 2 === 0) {
+        fpPhase = (fpPhase + 1) % 4;
+        if (fpPhase === 0) applyPlaylistOrder(fpOrders[0], { shf: false, jmpId: -1 });
+        else if (fpPhase === 1) applyPlaylistOrder(fpOrders[1], { shf: true, jmpId: -1 });
+        else if (fpPhase === 2) applyPlaylistOrder(fpOrders[2], { shf: true, jmpId: -1 });
+        else applyPlaylistOrder(fpOrders[2], { shf: false, jmpId: 1 });
+      }
+
+      // Media Keys: every 1.8s (offset by 1)
+      if (tick % 2 === 1) {
+        const seq = ["play", "play", "next", "next"];
+        triggerFmAction(seq[fmStep % seq.length]);
+        fmStep++;
+      }
+
+      // Skins Preview: every 2.7s
+      if (tick % 3 === 0) {
+        skinStep = (skinStep + 1) % skinCycle.length;
+        applySkinPreview(skinStep);
+      }
+    }, 900);
+  }
+
+  // ---- Navbar Section Spotlight on Click ----
+  function initNavSpotlight() {
+    const navLinks = Array.from(document.querySelectorAll('.nav-links a[href^="#"]'));
+    if (!navLinks.length) return;
+
+    let spotlightTimer = null;
+    let activeSection = null;
+    let activeRing = null;
+    let activeLink = null;
+    let ignoreScrollUntil = 0;
+
+    function clearSpotlight() {
+      if (spotlightTimer) {
+        clearTimeout(spotlightTimer);
+        spotlightTimer = null;
+      }
+      document.body.classList.remove("is-spotlighting");
+      delete document.body.dataset.spotlightSub;
+      if (activeSection) {
+        activeSection.classList.remove("is-spotlight-section");
+        activeSection = null;
+      }
+      if (activeRing) {
+        activeRing.classList.remove("is-spotlight-ring");
+        activeRing = null;
+      }
+      if (activeLink) {
+        activeLink.classList.remove("is-nav-active");
+        activeLink = null;
+      }
+    }
+
+    function triggerSpotlight(link, hash) {
+      const target = document.querySelector(hash);
+      if (!target) return;
+      clearSpotlight();
+
+      const section = target.tagName === "SECTION" ? target : target.closest("section");
+      if (!section) return;
+
+      // Ensure reveal blocks inside the target section are immediately visible
+      section.querySelectorAll(".reveal").forEach((el) => el.classList.add("is-visible"));
+
+      // Pick the exact sub-element ring when jumping to Skins or Discover
+      let ringEl = null;
+      if (hash === "#skins") {
+        document.body.dataset.spotlightSub = "skins";
+        ringEl = target;
+      } else if (hash === "#discover-demo") {
+        document.body.dataset.spotlightSub = "discover";
+        ringEl = section.querySelector(".card-discover") || null;
+      }
+
+      activeLink = link;
+      activeSection = section;
+      activeRing = ringEl;
+
+      link.classList.add("is-nav-active");
+      document.body.classList.add("is-spotlighting");
+      section.classList.add("is-spotlight-section");
+      if (ringEl) ringEl.classList.add("is-spotlight-ring");
+
+      ignoreScrollUntil = Date.now() + 900;
+      const scrollTarget = hash === "#skins" ? section : target;
+      scrollTarget.scrollIntoView({
+        behavior: "smooth",
+        block: hash === "#skins" ? "center" : "start",
+      });
+
+      spotlightTimer = setTimeout(clearSpotlight, 2100);
+    }
+
+    navLinks.forEach((link) => {
+      link.addEventListener("click", (ev) => {
+        const hash = link.getAttribute("href");
+        if (!hash || !hash.startsWith("#")) return;
+        const target = document.querySelector(hash);
+        if (!target) return;
+        ev.preventDefault();
+        if (history.replaceState) {
+          history.replaceState(null, "", hash);
+        }
+        triggerSpotlight(link, hash);
+      });
+    });
+
+    // Release spotlight early if the user manually scrolls or clicks elsewhere
+    const cancelOnUserAction = () => {
+      if (Date.now() < ignoreScrollUntil) return;
+      if (document.body.classList.contains("is-spotlighting")) {
+        clearSpotlight();
+      }
+    };
+    window.addEventListener("wheel", cancelOnUserAction, { passive: true });
+    window.addEventListener("touchstart", cancelOnUserAction, { passive: true });
+    document.addEventListener("pointerdown", (ev) => {
+      if (!ev.target.closest(".nav-links")) {
+        clearSpotlight();
+      }
+    });
+  }
+
   // ---- Init ----
   renderDemoTracks();
   syncDemoUI();
@@ -745,6 +1104,8 @@
   drawEqCurve();
   highlightDetectedOsCard();
   applyI18n();
+  initFeatureCardAnimations();
+  initNavSpotlight();
   hydrateLatestRelease();
   requestAnimationFrame(animateVis);
 })();

@@ -1,10 +1,10 @@
-# Política de Seguridad, Privacidad y Confinamiento (`WenAmp`)
+# Política de Seguridad, Privacidad y Confinamiento (`WenVox`)
 
-Estas reglas son obligatorias para cualquier agente, herramienta o código que opere dentro del proyecto **WenAmp** (reproductor de escritorio basado en Tauri + Rust + HTML/CSS/JS + `yt-dlp`).
+Estas reglas son obligatorias para cualquier agente, herramienta o código que opere dentro del proyecto **WenVox** (reproductor de escritorio basado en Tauri + Rust + HTML/CSS/JS + `yt-dlp`).
 
 ## 1. Confinamiento estricto de carpetas
-- **Directorio de trabajo principal (lectura y escritura):** `<raíz-del-proyecto>/` (`WenAmp`) y sus subcarpetas (`src/`, `src-tauri/`, `skins/`, `data/`, `media/`, `.gemini/`).
-- **Excepción única de ejecución en sistema:** Se permite invocar los binarios de desarrollo/extracción estrictamente necesarios (`node`, `npm`, `cargo`, `rustc`, `yt-dlp`) únicamente sobre el proyecto `WenAmp` y cuando sea necesario para compilar, probar o ejecutar la aplicación.
+- **Directorio de trabajo principal (lectura y escritura):** `<raíz-del-proyecto>/` (`WenVox`) y sus subcarpetas (`src/`, `src-tauri/`, `skins/`, `data/`, `media/`, `.gemini/`).
+- **Excepción única de ejecución en sistema:** Se permite invocar los binarios de desarrollo/extracción estrictamente necesarios (`node`, `npm`, `cargo`, `rustc`, `yt-dlp`) únicamente sobre el proyecto `WenVox` y cuando sea necesario para compilar, probar o ejecutar la aplicación.
 - **Prohibido salir de estas carpetas:** No leer, listar, copiar, mover, modificar ni ejecutar scripts sobre rutas fuera de `<raíz-del-proyecto>/`.
 - **Sin acceso a carpetas personales ni perfiles del navegador:** Queda estrictamente prohibido acceder a `Documentos`, `Música`, `Descargas`, `Escritorio`, `AppData\Local`, `AppData\Roaming`, perfiles/cookies de navegadores (Chrome, Edge, Firefox, Brave, etc.) o a otros proyectos del disco.
 

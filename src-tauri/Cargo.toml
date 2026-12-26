@@ -1,12 +1,12 @@
 [package]
-name = "wenamp"
-version = "0.3.0"
-description = "Minimalist Winamp-inspired audio player"
-authors = ["WenAmp"]
+name = "wenvox"
+version = "1.0.0"
+description = "Minimalist retro desktop audio player"
+authors = ["WenVox"]
 edition = "2021"
 
 [lib]
-name = "wenamp_lib"
+name = "wenvox_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

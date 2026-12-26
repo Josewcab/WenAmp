@@ -184,7 +184,7 @@ body {
 .led.loading {
   background: var(--warn);
   box-shadow: 0 0 8px var(--warn);
-  animation: wenamp-pulse 1s ease-in-out infinite;
+  animation: wenvox-pulse 1s ease-in-out infinite;
 }
 
 .led.error {
@@ -192,13 +192,13 @@ body {
   box-shadow: 0 0 8px var(--danger);
 }
 
-@keyframes wenamp-spin {
+@keyframes wenvox-spin {
   to {
     transform: rotate(360deg);
   }
 }
 
-@keyframes wenamp-pulse {
+@keyframes wenvox-pulse {
   0%, 100% {
     opacity: 1;
   }
@@ -215,7 +215,7 @@ body {
   border-radius: 50%;
   display: inline-block;
   flex-shrink: 0;
-  animation: wenamp-spin 0.7s linear infinite;
+  animation: wenvox-spin 0.7s linear infinite;
 }
 
 .spinner.hidden {
@@ -492,10 +492,10 @@ body {
 }
 
 .marquee-text.scrolling {
-  animation: wenamp-marquee var(--marquee-dur, 12s) linear infinite;
+  animation: wenvox-marquee var(--marquee-dur, 12s) linear infinite;
 }
 
-@keyframes wenamp-marquee {
+@keyframes wenvox-marquee {
   0%, 12% {
     transform: translateX(0);
   }
@@ -1239,7 +1239,7 @@ body {
     0 0 6px var(--accent-dim);
 }
 
-@keyframes wenamp-globe-spin {
+@keyframes wenvox-globe-spin {
   0% {
     transform: rotate(0deg);
   }
@@ -1253,7 +1253,7 @@ body {
 }
 
 .url-pill.is-loading .url-globe-svg {
-  animation: wenamp-globe-spin 1.8s linear infinite;
+  animation: wenvox-globe-spin 1.8s linear infinite;
 }
 
 .url-input-wrap {
@@ -1888,7 +1888,7 @@ body {
   scrollbar-width: thin;
   scrollbar-color: var(--chassis-hi) transparent;
   transform-origin: top left;
-  animation: wenamp-menu-pop 0.11s ease-out;
+  animation: wenvox-menu-pop 0.11s ease-out;
 }
 
 .pl-picker-menu.hidden {
@@ -2493,7 +2493,7 @@ body {
   box-shadow: inset 0 -2px 0 rgba(46, 255, 87, 0.35);
 }
 
-@keyframes wenamp-land-flash {
+@keyframes wenvox-land-flash {
   0% {
     background: var(--accent-dim);
     outline: 1px solid var(--accent);
@@ -2505,10 +2505,10 @@ body {
 }
 
 .track-item.track-landed {
-  animation: wenamp-land-flash 0.32s steps(4, end);
+  animation: wenvox-land-flash 0.32s steps(4, end);
 }
 
-@keyframes wenamp-ember-embrace {
+@keyframes wenvox-ember-embrace {
   0% {
     background: color-mix(in srgb, var(--discover-accent) 20%, transparent);
     box-shadow: inset 0 0 0 1px var(--discover-border), inset 0 0 10px var(--discover-dim);
@@ -2524,7 +2524,7 @@ body {
 }
 
 .track-item.track-ember-saved {
-  animation: wenamp-ember-embrace 0.68s ease-out;
+  animation: wenvox-ember-embrace 0.68s ease-out;
 }
 
 /* Floating Retro Drag Ghost */
@@ -2709,7 +2709,7 @@ body {
 }
 
 .mini-track-title.scrolling {
-  animation: wenamp-marquee var(--marquee-dur, 9s) linear infinite;
+  animation: wenvox-marquee var(--marquee-dur, 9s) linear infinite;
 }
 
 .mini-time {
@@ -2782,7 +2782,7 @@ body {
   display: none;
 }
 
-@keyframes wenamp-menu-pop {
+@keyframes wenvox-menu-pop {
   from {
     opacity: 0;
     transform: translateY(-2px) scale(0.975);
@@ -2819,7 +2819,7 @@ body {
   gap: 1px;
   user-select: none;
   transform-origin: top left;
-  animation: wenamp-menu-pop 0.11s ease-out;
+  animation: wenvox-menu-pop 0.11s ease-out;
 }
 
 .ctx-menu.hidden {
@@ -3139,7 +3139,7 @@ body {
   flex-direction: column;
   overflow: hidden;
   transform-origin: top right;
-  animation: wenamp-menu-pop 0.11s ease-out;
+  animation: wenvox-menu-pop 0.11s ease-out;
 }
 
 .track-pl-popover.hidden {
@@ -3736,7 +3736,7 @@ body {
   color: var(--text-muted);
 }
 
-/* Keyboard Shortcuts Popup (opened by clicking WenAmp logo) */
+/* Keyboard Shortcuts Popup (opened by clicking WenVox logo) */
 .shortcuts-card {
   max-width: 332px;
 }
