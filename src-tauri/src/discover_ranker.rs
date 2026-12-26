@@ -279,6 +279,225 @@ impl DiscoverRanker {
                 | "great music"
                 | "listen"
                 | "streaming"
+                // Portuguese (PT / BR)
+                | "clipe"
+                | "clipe oficial"
+                | "video clipe"
+                | "vídeo clipe"
+                | "videoclipe"
+                | "ao vivo"
+                | "legenda"
+                | "legendado"
+                | "traducao"
+                | "tradução"
+                | "musicas"
+                | "músicas"
+                | "lancamento"
+                | "lançamento"
+                | "sucesso"
+                | "sucessos"
+                | "inscreva-se"
+                | "ouvir"
+                // French (FR)
+                | "musique"
+                | "chansons"
+                | "officiel"
+                | "officielle"
+                | "clip"
+                | "clip officiel"
+                | "clip video"
+                | "clip vidéo"
+                | "vidéo"
+                | "vidéo officielle"
+                | "audio officiel"
+                | "paroles"
+                | "parole"
+                | "nouveau"
+                | "nouvelle"
+                | "nouveauté"
+                | "nouveaute"
+                | "meilleur"
+                | "meilleure"
+                | "meilleures"
+                | "album complet"
+                | "en direct"
+                | "reprise"
+                | "sous-titres"
+                | "abonnez-vous"
+                | "ecouter"
+                | "écouter"
+                // German (DE)
+                | "musik"
+                | "lied"
+                | "lieder"
+                | "offiziell"
+                | "offizielles"
+                | "offizielles video"
+                | "offizielles musikvideo"
+                | "musikvideo"
+                | "songtext"
+                | "songtexte"
+                | "text"
+                | "neu"
+                | "neue"
+                | "neues"
+                | "vollversion"
+                | "komplett"
+                | "auftritt"
+                | "konzert"
+                | "abonnieren"
+                | "anhören"
+                | "anhoren"
+                | "beste"
+                // Italian (IT)
+                | "canzone"
+                | "canzoni"
+                | "ufficiale"
+                | "video ufficiale"
+                | "audio ufficiale"
+                | "testo"
+                | "testi"
+                | "nuovo"
+                | "nuova"
+                | "nuove"
+                | "dal vivo"
+                | "concerto"
+                | "migliore"
+                | "migliori"
+                | "raccolta"
+                | "iscriviti"
+                | "ascolta"
+                | "brano"
+                // Japanese (JA)
+                | "音楽"
+                | "楽曲"
+                | "名曲"
+                | "神曲"
+                | "公式"
+                | "歌詞"
+                | "歌詞付き"
+                | "高音質"
+                | "高画質"
+                | "フル"
+                | "フルバージョン"
+                | "作業用"
+                | "作業用bgm"
+                | "メドレー"
+                | "プレイリスト"
+                | "ライブ"
+                | "コンサート"
+                | "カバー"
+                | "歌ってみた"
+                | "弾いてみた"
+                | "カラオケ"
+                | "ミュージックビデオ"
+                | "音楽動画"
+                | "新曲"
+                | "人気曲"
+                | "おすすめ"
+                | "チャンネル登録"
+                // Korean (KO)
+                | "음악"
+                | "노래"
+                | "가사"
+                | "가사영상"
+                | "공식"
+                | "뮤직비디오"
+                | "뮤비"
+                | "라이브"
+                | "콘서트"
+                | "커버"
+                | "노래방"
+                | "플레이리스트"
+                | "플리"
+                | "모음"
+                | "듣기"
+                | "연속듣기"
+                | "고음질"
+                | "신곡"
+                | "인기곡"
+                | "명곡"
+                | "추천곡"
+                | "구독"
+                // Chinese (ZH - Simplified & Traditional)
+                | "音乐"
+                | "音樂"
+                | "歌曲"
+                | "歌词"
+                | "歌詞版"
+                | "动态歌词"
+                | "動態歌詞"
+                | "官方"
+                | "官方mv"
+                | "完整版"
+                | "纯享版"
+                | "純享版"
+                | "高清"
+                | "无损"
+                | "無損"
+                | "高音质"
+                | "翻唱"
+                | "现场"
+                | "現場"
+                | "演唱会"
+                | "演唱會"
+                | "歌单"
+                | "歌單"
+                | "串烧"
+                | "串燒"
+                | "合集"
+                | "新歌"
+                | "热门"
+                | "熱門"
+                | "抖音"
+                | "订阅"
+                | "訂閱"
+                // Hindi (HI - Devanagari & common Romanized SEO)
+                | "संगीत"
+                | "गाना"
+                | "गाने"
+                | "गीत"
+                | "आधिकारिक"
+                | "लिरिक्स"
+                | "वीडियो"
+                | "ऑडियो"
+                | "नया"
+                | "नया गाना"
+                | "नए गाने"
+                | "हिट"
+                | "हिट गाने"
+                | "सुपरहिट"
+                | "एल्बम"
+                | "प्लेलिस्ट"
+                | "कवर"
+                | "कराओके"
+                | "gaana"
+                | "gane"
+                | "geet"
+                // Arabic (AR - with and without hamza)
+                | "موسيقى"
+                | "أغنية"
+                | "اغنية"
+                | "أغاني"
+                | "اغاني"
+                | "كلمات"
+                | "بالكلمات"
+                | "رسمي"
+                | "الرسمي"
+                | "فيديو كليب"
+                | "كليب"
+                | "جديد"
+                | "جديدة"
+                | "حصري"
+                | "حصريا"
+                | "حصرياً"
+                | "حفلة"
+                | "مباشر"
+                | "ألبوم"
+                | "البوم"
+                | "اشترك"
+                | "اشتراك"
+                | "استماع"
         )
     }
 
@@ -1508,5 +1727,75 @@ mod tests {
             "CORTIS (코르티스) 'REDRED' Conceptual Performance Film",
         );
         assert!(!artists_overlap(&k1, &k_cortis));
+    }
+
+    #[test]
+    fn filters_multilingual_seo_junk_tags_while_preserving_real_genres() {
+        let samples = vec![
+            TagSample {
+                channel: "ChannelJP1".to_string(),
+                keywords: vec![
+                    "高音質".to_string(),
+                    "歌詞".to_string(),
+                    "音楽".to_string(),
+                    "city pop".to_string(),
+                    "80s".to_string(),
+                    "clip officiel".to_string(),
+                    "musikvideo".to_string(),
+                    "testo".to_string(),
+                    "가사".to_string(),
+                    "完整版".to_string(),
+                    "गाना".to_string(),
+                    "فيديو كليب".to_string(),
+                    "clipe oficial".to_string(),
+                ],
+            },
+            TagSample {
+                channel: "ChannelJP2".to_string(),
+                keywords: vec![
+                    "高音質".to_string(),
+                    "歌詞".to_string(),
+                    "音楽".to_string(),
+                    "city pop".to_string(),
+                    "80s".to_string(),
+                    "clip officiel".to_string(),
+                    "musikvideo".to_string(),
+                    "testo".to_string(),
+                    "가사".to_string(),
+                    "完整版".to_string(),
+                    "गाना".to_string(),
+                    "فيديو كليب".to_string(),
+                    "clipe oficial".to_string(),
+                ],
+            },
+        ];
+
+        let tags = DiscoverRanker::extract_consensus_tags(
+            "Tatsuro Yamashita - Sparkle",
+            "Tatsuro Yamashita",
+            &samples,
+            5,
+        );
+        assert_eq!(tags, vec!["80s".to_string(), "city pop".to_string()]);
+
+        // Real genre/regional tags must NEVER be blocked by the SEO dictionary
+        for real_genre in [
+            "jpop",
+            "kpop",
+            "cpop",
+            "bollywood",
+            "chanson",
+            "bossa nova",
+            "city pop",
+            "arabic pop",
+            "anime",
+            "japan",
+        ] {
+            assert!(
+                !DiscoverRanker::is_seo_junk_tag(real_genre),
+                "genre tag `{}` must not be treated as SEO junk",
+                real_genre
+            );
+        }
     }
 }
